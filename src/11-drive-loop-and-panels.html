@@ -1,0 +1,399 @@
+<style>
+.drive{position:fixed;inset:0;z-index:40;background:#05070a;color:#f2f4f8;font-family:var(--f-body);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+.dv-canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.dv-hud{position:absolute;inset:0;pointer-events:none}
+.drive.brief .dv-hud{display:none}
+.dv-hud button{pointer-events:auto}
+.dv-glass{background:rgba(9,11,15,.78);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.dv-tower{position:absolute;left:12px;top:calc(env(safe-area-inset-top,0px) + 12px);width:196px;font:700 12.5px/1 var(--f-display);border-radius:6px;overflow:hidden;background:rgba(9,11,15,.78)}
+.dv-tower .hd{padding:7px 10px;font-size:10.5px;letter-spacing:.12em;color:#9aa3b2;text-transform:uppercase;border-bottom:1px solid rgba(255,255,255,.08)}
+.dv-tower .r{display:grid;grid-template-columns:22px 4px 38px 1fr 12px;gap:6px;align-items:center;height:21px;padding:0 8px}
+.dv-tower .r b{text-align:right;color:#cfd5de}
+.dv-tower .r i{width:4px;height:13px}
+.dv-tower .r em{font:500 11.5px var(--f-mono);font-style:normal;text-align:right;color:#cfd5de}
+.dv-tower .r.me{background:rgba(255,255,255,.14)}
+.dv-tower .r.me span,.dv-tower .r.me b{color:#fff}
+.dv-tower .tdot{width:9px;height:9px;border-radius:50%;border:2px solid}
+.dv-tower .pen{color:#ffd24a;font-size:10.5px;margin-left:3px}
+.dv-stew{display:grid;gap:6px;font-size:13px;color:#cfd5de}
+.dv-stew div{padding:7px 10px;border-radius:4px;background:#161b24;border-left:3px solid #3a4250}
+.dv-stew .me{border-left-color:#ff5d62}.dv-stew .ai{border-left-color:#46e08f}
+.dv-top{position:absolute;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 12px);display:grid;justify-items:center;gap:6px;text-align:center}
+.dv-lap{background:rgba(9,11,15,.82);padding:8px 16px;font:900 italic 17px/1 var(--f-display);letter-spacing:.04em;text-transform:uppercase;clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%)}
+.dv-lap small{font:600 12px var(--f-mono);font-style:normal;color:#9aa3b2;margin-left:10px;letter-spacing:0}
+.dv-times{background:rgba(9,11,15,.72);padding:6px 12px;border-radius:4px;font:500 12px var(--f-mono);color:#cfd5de;display:grid;gap:4px;justify-items:center}
+.dv-times .cur{font:600 22px var(--f-mono);color:#fff}
+.dv-times .secs{display:flex;gap:4px}
+.dv-times .secs span{min-width:54px;padding:2px 5px;border-radius:3px;background:rgba(255,255,255,.08)}
+.dv-times .secs .p{background:#9b45f0;color:#fff}.dv-times .secs .g{background:#1fb35a;color:#fff}.dv-times .secs .y{background:#d9a300;color:#111}
+.dv-msg{position:absolute;left:50%;top:30%;transform:translateX(-50%);display:grid;gap:6px;justify-items:center;width:min(92%,720px);text-align:center}
+.dv-msg div{font:900 italic clamp(17px,2.6vw,26px)/1.1 var(--f-display);text-transform:uppercase;letter-spacing:.02em;text-shadow:0 2px 12px rgba(0,0,0,.8);animation:dvIn .25s ease-out}
+.dv-msg .good{color:#46e08f}.dv-msg .bad{color:#ff5d62}.dv-msg .warn{color:#ffd24a}
+@keyframes dvIn{from{transform:scale(1.15);opacity:0}}
+.dv-dash{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 14px);background:rgba(9,11,15,.82);border-radius:12px;padding:10px 18px 12px;display:grid;gap:8px;justify-items:center;min-width:250px}
+.dv-leds{display:flex;gap:4px}
+.dv-leds i{width:10px;height:10px;border-radius:50%;background:#1d222b}
+.dv-leds i.on.g{background:#2fe06f;box-shadow:0 0 8px #2fe06f}.dv-leds i.on.r{background:#ff3b3b;box-shadow:0 0 8px #ff3b3b}.dv-leds i.on.b{background:#8b5cff;box-shadow:0 0 8px #8b5cff}
+.dv-row{display:flex;align-items:center;gap:16px}
+.dv-gear{font:900 italic 46px/1 var(--f-display);width:40px;text-align:center}
+.dv-speed{font:600 38px/1 var(--f-mono);min-width:90px;text-align:right}
+.dv-kmh{font:700 10px var(--f-display);letter-spacing:.14em;color:#9aa3b2;text-align:right}
+.dv-bars{display:grid;grid-template-columns:1fr 1fr;gap:14px;width:100%}
+.dv-bars>div{display:grid;grid-template-columns:auto 1fr;gap:6px;align-items:center;font:700 11px var(--f-display);letter-spacing:.08em}
+.dv-bar{height:6px;background:#1d222b;border-radius:3px;overflow:hidden}
+.dv-bar i{display:block;height:100%;background:#ffd24a;border-radius:3px}
+.dv-bar i.boost{background:#8b5cff}
+.dv-box{font:700 11.5px var(--f-display);letter-spacing:.08em;text-transform:uppercase;color:#9aa3b2;min-height:14px}
+.dv-box.on{color:#ffd24a}
+.dv-map{position:absolute;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);width:180px;height:180px;background:rgba(9,11,15,.55);border-radius:8px}
+.dv-btns{position:absolute;right:12px;top:calc(env(safe-area-inset-top,0px) + 12px);display:flex;gap:6px}
+.dv-btns button{background:rgba(9,11,15,.78);border:1px solid rgba(255,255,255,.14);color:#fff;font:700 12px var(--f-display);letter-spacing:.08em;padding:8px 10px;border-radius:4px;cursor:pointer}
+.dv-btns button:focus-visible,.dv-panel button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.dv-touch{display:none}
+@media (pointer:coarse){
+  .dv-touch{display:flex;position:absolute;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 10px);justify-content:space-between;padding:0 10px;pointer-events:none}
+  .dv-touch>div{display:flex;gap:10px;align-items:flex-end}
+  .dv-touch button{pointer-events:auto;width:76px;height:76px;border-radius:14px;border:1px solid rgba(255,255,255,.2);background:rgba(9,11,15,.55);color:#fff;font:900 italic 16px var(--f-display);touch-action:none}
+  .dv-touch button.thr{height:120px;background:rgba(31,179,90,.45)}
+  .dv-touch button.sm{width:56px;height:56px;font-size:12px}
+  .dv-touch button.on{background:rgba(255,255,255,.35)}
+  .dv-dash{bottom:calc(env(safe-area-inset-bottom,0px) + 96px);transform:translateX(-50%) scale(.82);transform-origin:bottom center}
+  .dv-map{top:calc(env(safe-area-inset-top,0px) + 56px);bottom:auto;width:120px;height:120px}
+}
+@media (max-width:700px){.dv-tower{width:150px}.dv-tower .r:not(.near){display:none}.dv-tower .r{grid-template-columns:18px 4px 34px 1fr 10px}.dv-times .secs span{min-width:44px}.dv-top{top:calc(env(safe-area-inset-top,0px) + 52px)}}
+.dv-panel{position:absolute;inset:0;display:grid;place-items:center;background:rgba(4,6,9,.6);padding:16px;overflow:auto}
+.dv-card{width:min(100%,600px);background:#10141b;border:1px solid #262e3a;border-radius:10px;padding:22px;display:grid;gap:16px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+.dv-card h2{font:900 italic clamp(24px,4vw,34px)/1 var(--f-display);text-transform:uppercase}
+.dv-card p{color:#aab2c0;font-size:14.5px}
+.dv-eyebrow{font:700 11.5px var(--f-display);letter-spacing:.14em;text-transform:uppercase;color:#9aa3b2}
+.dv-opt{display:grid;gap:7px}
+.dv-opt>span{font:700 11px var(--f-display);letter-spacing:.12em;text-transform:uppercase;color:#9aa3b2}
+.dv-seg{display:flex;flex-wrap:wrap;gap:6px}
+.dv-seg button{background:#1a202a;border:1px solid #2c3542;color:#dfe4ec;padding:8px 12px;border-radius:4px;font:700 12.5px var(--f-display);letter-spacing:.05em;cursor:pointer}
+.dv-seg button[aria-pressed="true"]{background:#f2f4f8;color:#0b0e13;border-color:#f2f4f8}
+.dv-actions{display:flex;gap:10px;flex-wrap:wrap}
+.dv-btn{border:0;background:var(--team);color:var(--team-ink);padding:13px 26px;font:700 14px var(--f-display);letter-spacing:.1em;text-transform:uppercase;cursor:pointer;clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%)}
+.dv-btn.ghost{background:transparent;color:#dfe4ec;clip-path:none;border:1px solid #333c49;border-radius:4px}
+.dv-keys{font-size:13px;color:#aab2c0}
+.dv-keys summary{cursor:pointer;font:700 12px var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:#dfe4ec}
+.dv-keys table{margin-top:8px;border-collapse:collapse;width:100%}
+.dv-keys td{padding:4px 6px;border-bottom:1px solid #1f2631}
+.dv-keys td:first-child{color:#dfe4ec;font-weight:600;white-space:nowrap}
+.dv-res{width:100%;border-collapse:collapse;font-size:13px}
+.dv-res td,.dv-res th{padding:5px 8px;border-bottom:1px solid #1f2631;text-align:left;white-space:nowrap}
+.dv-res th{font:700 10.5px var(--f-display);letter-spacing:.1em;color:#9aa3b2;text-transform:uppercase}
+.dv-res td.r,.dv-res th.r{text-align:right;font-family:var(--f-mono)}
+.dv-res tr.me td{background:rgba(255,255,255,.1)}
+.dv-scroll{max-height:52vh;overflow:auto}
+body.driving{overflow:hidden}
+</style>
+<script>
+'use strict';
+/* ================= DRIVE: loop, camera, HUD, panels, career hooks ================= */
+function driveOpen(mode) {
+  if (!window.THREE) { toast('The 3D engine did not load. Check your connection and reload.'); return; }
+  const c = CIRCUITS[S.weekend.round];
+  let T;
+  try { T = TRACK_CACHE[c.id] || (TRACK_CACHE[c.id] = buildTrack(c.id)); } catch (e) { toast('Could not build this circuit.'); return; }
+  let host = document.getElementById('drive');
+  if (!host) { host = document.createElement('div'); host.id = 'drive'; host.className = 'drive'; document.body.appendChild(host); }
+  host.innerHTML = driveMarkup(); host.hidden = false; host.classList.add('brief'); document.body.classList.add('driving');
+  const tc = team(me().team).color, n = parseInt(tc.slice(1), 16), lum = (.299 * (n >> 16 & 255) + .587 * (n >> 8 & 255) + .114 * (n & 255)) / 255;
+  host.style.setProperty('--team', lum < .3 ? '#f2f4f8' : tc); host.style.setProperty('--team-ink', lum < .3 ? '#0b0e13' : inkFor(tc));
+  let renderer;
+  try { renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); }
+  catch (e) { host.hidden = true; document.body.classList.remove('driving'); toast('This browser cannot start WebGL, which the 3D race needs.'); return; }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.domElement.className = 'dv-canvas'; host.prepend(renderer.domElement);
+  const world = buildWorld(T, !!NIGHT[c.id]);
+  const camera = new THREE.PerspectiveCamera(66, 1, .1, 2600);
+  DV = { on: true, mode, c, T, world, renderer, camera, host, phase: 'brief', paused: false, last: 0, acc: 0, t: 0, msgs: [], hudT: 0, cars: [], carsAll: [] };
+  driveResize(); addEventListener('resize', driveResize);
+  drawMapBase(); showBrief();
+  DV.raf = requestAnimationFrame(driveLoop);
+}
+function driveResize() { if (!DV.on) return; const w = DV.host.clientWidth, h = DV.host.clientHeight; DV.renderer.setSize(w, h, false); DV.camera.aspect = w / h; DV.camera.updateProjectionMatrix(); }
+function driveClose() {
+  if (!DV.on) return;
+  cancelAnimationFrame(DV.raf); removeEventListener('resize', driveResize); audioStop();
+  DV.world.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) [].concat(o.material).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); });
+  DV.renderer.dispose(); DV.host.hidden = true; DV.host.innerHTML = ''; document.body.classList.remove('driving');
+  DV = { on: false }; INP.k = {}; INP.touch = {};
+}
+
+/* ---------- loop ---------- */
+function driveLoop(ts) {
+  if (!DV.on) return;
+  DV.raf = requestAnimationFrame(driveLoop);
+  const now = ts / 1000, dt = Math.min(.05, DV.last ? now - DV.last : .016); DV.last = now;
+  if (DV.phase === 'brief') {
+    const T = DV.T, a = now * .12, r = 70;
+    DV.camera.position.set(T.px[0] + Math.cos(a) * r, 28, T.pz[0] + Math.sin(a) * r); DV.camera.lookAt(T.px[0], 0, T.pz[0]);
+    DV.renderer.render(DV.world.scene, DV.camera); return;
+  }
+  if (!DV.paused && DV.phase !== 'results') {
+    readInput(dt);
+    DV.acc += dt; let n = 0;
+    while (DV.acc >= 1 / 120 && n < 10) { simStep(1 / 120); DV.acc -= 1 / 120; n++; }
+    if (n === 10) DV.acc = 0;
+  }
+  visuals(dt); hud(dt);
+  DV.renderer.render(DV.world.scene, DV.camera);
+  const P = DV.me;
+  audioUpdate(P.rpm, P.thr || 0, P.slip || 0, !DV.paused && DV.phase !== 'results' && !dcfg().mute);
+  if (DV.endAt && DV.t >= DV.endAt && DV.phase !== 'results') showResults();
+}
+function simStep(h) {
+  DV.t += h;
+  if (DV.phase === 'lights') {
+    DV.lightT += h;
+    const lit = DV.lightT >= 5 + DV.holdT ? 0 : Math.min(5, Math.floor(DV.lightT));
+    DV.world.pods.forEach((p, k) => p.forEach(m => m.color.setHex(k < lit ? 0xff2020 : 0x2a0707)));
+    if (DV.lightT >= 5 + DV.holdT) { DV.phase = 'run'; DV.go = DV.t; msg('Lights out and away we go!', 2.4, 'good'); }
+  }
+  if (DV.mode === 'race') aiTraffic(h);
+  DV.cars.forEach(a => { aiStep(a, h); if (!a.dnf) placeAI(a); });
+  meStep(h);
+  if (DV.mode === 'race') { collide(); stewardsTick(); }
+}
+function visuals(dt) {
+  const P = DV.me, T = DV.T, cam = DV.camera, cfg = dcfg();
+  P.mesh.g.position.set(P.x, elevAt(T, P.idx, P.frac), P.z); P.mesh.g.rotation.y = P.th;
+  P.mesh.wheels.forEach(w => w.rotation.x += (P.u || 0) * dt / .36);
+  DV.cars.forEach(a => { if (a.mesh.label) { const d = Math.hypot(a.x - cam.position.x, a.z - cam.position.z); a.mesh.label.visible = d < 150 && d > 14; } });
+  const fx = Math.sin(P.th), fz = Math.cos(P.th), y = elevAt(T, P.idx, P.frac), u = Math.max(0, P.u || 0);
+  const shake = P.zone === 'kerb' ? .04 : P.zone === 'grass' ? .09 : 0, sx = (Math.random() - .5) * shake, sy = (Math.random() - .5) * shake;
+  let fov;
+  if (cfg.cam === 1) {
+    cam.position.set(P.x - fx * .15 + sx, y + 1.28 + sy, P.z - fz * .15);
+    cam.lookAt(P.x + fx * 30, y + .7, P.z + fz * 30); fov = 70 + u * .06;
+  } else {
+    const back = cfg.cam === 2 ? 15 : 8.2, up = cfg.cam === 2 ? 6 : 2.7;
+    const tx = P.x - fx * back, tz = P.z - fz * back, k = 1 - Math.exp(-dt * (cfg.cam === 2 ? 5 : 9));
+    if (!DV.camInit) { cam.position.set(tx, y + up, tz); DV.camInit = true; }
+    cam.position.x += (tx - cam.position.x) * k; cam.position.z += (tz - cam.position.z) * k; cam.position.y += (y + up - cam.position.y) * k;
+    cam.position.x += sx; cam.position.y += sy;
+    cam.lookAt(P.x + fx * 7, y + 1.1, P.z + fz * 7); fov = 62 + u * .1;
+  }
+  if (Math.abs(cam.fov - fov) > .3) { cam.fov = fov; cam.updateProjectionMatrix(); }
+}
+
+/* ---------- HUD ---------- */
+const $d = id => document.getElementById(id);
+function drawMapBase() {
+  const T = DV.T, c = document.createElement('canvas'); c.width = c.height = 220; const x = c.getContext('2d');
+  const b = { minX: Math.min(...T.px), maxX: Math.max(...T.px), minZ: Math.min(...T.pz), maxZ: Math.max(...T.pz) };
+  const sc = 190 / Math.max(b.maxX - b.minX, b.maxZ - b.minZ), ox = 110 - (b.minX + b.maxX) / 2 * sc, oz = 110 - (b.minZ + b.maxZ) / 2 * sc;
+  DV.map = { sc, ox, oz, base: c };
+  x.lineJoin = 'round'; x.lineCap = 'round';
+  const path = () => { x.beginPath(); for (let i = 0; i <= T.n; i += 2) { const j = wrap(i, T.n); x[i ? 'lineTo' : 'moveTo'](T.px[j] * sc + ox, T.pz[j] * sc + oz); } x.closePath(); };
+  path(); x.strokeStyle = 'rgba(0,0,0,.6)'; x.lineWidth = 7; x.stroke(); path(); x.strokeStyle = '#e8ecf2'; x.lineWidth = 3.5; x.stroke();
+  x.beginPath(); for (let j = -T.pit.half; j <= T.pit.half; j++) { const i = wrap(j, T.n), o = T.pit.side * (j < -T.pit.half + T.pit.blend || j > T.pit.half - T.pit.blend ? T.hw + 6 : T.pit.laneOff); x[j === -T.pit.half ? 'moveTo' : 'lineTo']((T.px[i] + T.nx[i] * o) * sc + ox, (T.pz[i] + T.nz[i] * o) * sc + oz); }
+  x.strokeStyle = 'rgba(232,236,242,.55)'; x.lineWidth = 1.5; x.stroke();
+  x.fillStyle = '#fff'; x.fillRect(T.px[0] * sc + ox - 4, T.pz[0] * sc + oz - 4, 8, 8);
+}
+function drawMap() {
+  const cv = $d('dv-map'); if (!cv) return; const x = cv.getContext('2d'), M = DV.map;
+  x.clearRect(0, 0, 220, 220); x.drawImage(M.base, 0, 0);
+  DV.cars.forEach(a => { if (a.dnf) return; x.fillStyle = team(a.d.team).color; x.beginPath(); x.arc(a.x * M.sc + M.ox, a.z * M.sc + M.oz, 3.4, 0, 7); x.fill(); });
+  const P = DV.me; x.fillStyle = '#fff'; x.beginPath(); x.arc(P.x * M.sc + M.ox, P.z * M.sc + M.oz, 6, 0, 7); x.fill();
+  x.fillStyle = team(me().team).color; x.beginPath(); x.arc(P.x * M.sc + M.ox, P.z * M.sc + M.oz, 4, 0, 7); x.fill();
+}
+function hud(dt) {
+  const P = DV.me, u = P.u || 0;
+  $d('dv-speed').textContent = Math.round(Math.abs(u) * 3.6);
+  $d('dv-gear').textContent = u < -.5 ? 'R' : Math.abs(u) < .5 && P.thr < .1 ? 'N' : P.gear;
+  const leds = Math.round(clamp((P.rpm - 8800) / 3400 * 15, 0, 15));
+  if (leds !== DV.ledsN) { DV.ledsN = leds; [...$d('dv-leds').children].forEach((el, i) => el.className = (i < leds ? 'on ' : '') + (i < 5 ? 'g' : i < 10 ? 'r' : 'b')); }
+  const ers = $d('dv-ers'); ers.style.width = (P.ers * 100).toFixed(1) + '%'; ers.className = P.boosting ? 'boost' : '';
+  DV.hudT += dt; if (DV.hudT < .09) return; DV.hudT = 0;
+  const wr = $d('dv-wear'), tyreGrip = 1 - Math.min(P.wear, 1.2) / 1.2;
+  $d('dv-tyre').textContent = P.tyre; $d('dv-tyre').style.color = '#' + TY_HEX[P.tyre].toString(16).padStart(6, '0');
+  wr.style.width = (tyreGrip * 100).toFixed(0) + '%'; wr.style.background = P.wear < .6 ? '#2fe06f' : P.wear < 1 ? '#ffd24a' : '#ff4d4d';
+  const box = $d('dv-box');
+  if (DV.mode === 'race') {
+    const penTxt = P.pen ? ` · +${P.pen}s penalty` : '';
+    if (P.pit) { box.textContent = P.pit.ph === 'stop' ? `Stationary · ${Math.max(0, P.pit.t).toFixed(1)}s` : P.pit.ph === 'out' ? 'Pit exit' : `Pit limiter · 80 km/h${penTxt}`; box.className = 'dv-box on'; }
+    else if (P.box) { const d = pitDist(P, wrap(-DV.T.pit.half, DV.T.n)); box.textContent = `Box this lap · ${TYRES[P.boxTyre].name}s · entry ${Math.round(d > 0 ? d : d + DV.T.L)} m`; box.className = 'dv-box on'; }
+    else { box.textContent = `P: box · 1/2/3: ${TYRES[P.boxTyre].name}${penTxt}`; box.className = 'dv-box'; }
+  } else { box.textContent = P.pit ? (P.pit.ph === 'stop' ? 'In the garage' : 'Pit limiter · 80 km/h') : P.box ? 'Returning to the pits' : P.zone === 'grass' ? 'Off track' : 'P: return to the pits'; box.className = 'dv-box' + (P.pit || P.box ? ' on' : ''); }
+  // lap & times
+  const cur = P.lap >= 0 && DV.go != null && !P.done ? DV.t - P.lapT0 : null;
+  let lapTxt;
+  if (DV.mode === 'race') lapTxt = `Lap ${clamp(P.lap + 1, 1, DV.laps)}/${DV.laps}<small>P${racePos('me')}/22${P.pen ? ' · +' + P.pen + 's' : ''}</small>`;
+  else if (DV.mode === 'quali') lapTxt = `Qualifying · ${P.lap < 0 ? 'Out lap' : 'Lap ' + Math.min(P.lap + 1, DV.laps) + '/' + DV.laps}${P.best ? `<small>Prov. P${qualiPos(P.best)}</small>` : ''}`;
+  else lapTxt = `Practice · ${P.lap < 0 ? 'Out lap' : 'Lap ' + (P.lap + 1)}`;
+  $d('dv-lap').innerHTML = lapTxt;
+  const sf = DV.secFlash && DV.secFlash.until > DV.t ? DV.secFlash : null;
+  const secs = [0, 1, 2].map(k => { const v = P.sec[k]; const cls = sf && sf.k === k ? sf.col : ''; return `<span class="${cls}">${v != null ? v.toFixed(3) : 'S' + (k + 1)}</span>`; }).join('');
+  $d('dv-times').innerHTML = `<div class="cur">${cur != null ? fmtLap(cur) : '—'}${P.invalid ? ' <span style="color:#ff5d62;font-size:12px">DELETED</span>' : ''}</div><div class="secs">${secs}</div><div>Last ${fmtLap(P.last)} · Best ${fmtLap(P.best)}</div>`;
+  $d('dv-msg').innerHTML = DV.msgs.filter(m => m.until > DV.t).slice(-2).map(m => `<div class="${m.cls}">${esc(m.text)}</div>`).join('');
+  // tower
+  const tw = $d('dv-tower');
+  if (DV.mode === 'race') {
+    const order = raceOrder(), myI = order.findIndex(o => o.id === 'me'), L = DV.T.L, lead = order[0];
+    tw.innerHTML = `<div class="hd">${DV.flag ? 'Chequered flag' : 'Lap ' + clamp(lead.lap + 1, 1, DV.laps) + ' / ' + DV.laps}</div>` + order.map((o, i) => {
+      const d = o.id === 'me' ? me() : o.d, prev = order[i - 1];
+      let g = '';
+      if (o.dnf) g = 'OUT'; else if (o.pit) g = 'PIT'; else if (o.done) g = 'FIN'; else if (i === 0) g = 'Leader';
+      else if (prev) { const dp = progOf(prev) - progOf(o), v = Math.max(20, o.id === 'me' ? u : o.v); g = dp > L ? '+' + Math.floor(dp / L) + 'L' : '+' + (dp / v).toFixed(1); }
+      const near = i < 3 || Math.abs(i - myI) <= 2;
+      return `<div class="r ${o.id === 'me' ? 'me' : ''} ${near ? 'near' : ''}"><b>${i + 1}</b><i style="background:${team(d.team).color}"></i><span>${d.code}</span><em>${g}${o.pen && !o.done ? `<span class="pen">+${o.pen}</span>` : ''}</em><span class="tdot" style="border-color:#${TY_HEX[o.tyre].toString(16).padStart(6, '0')}"></span></div>`;
+    }).join('');
+  } else if (DV.mode === 'quali') {
+    const rows = DV.aiQ.map(r => ({ id: r.id, t: r.t })).concat(P.best ? [{ id: 'me', t: P.best }] : []).sort((a, b) => a.t - b.t), myI = rows.findIndex(r => r.id === 'me');
+    tw.innerHTML = `<div class="hd">Provisional grid</div>` + rows.map((r, i) => { const d = drv(r.id); return `<div class="r ${r.id === 'me' ? 'me' : ''} ${i < 3 || Math.abs(i - myI) <= 2 ? 'near' : ''}"><b>${i + 1}</b><i style="background:${team(d.team).color}"></i><span>${d.code}</span><em>${i ? '+' + (r.t - rows[0].t).toFixed(3) : fmtLap(r.t)}</em><span></span></div>`; }).join('');
+  } else tw.hidden = true;
+  drawMap();
+}
+function qualiPos(t) { return DV.aiQ.filter(r => r.t < t).length + 1; }
+
+/* ---------- panels ---------- */
+function panel(html) { const p = $d('dv-panel'); if (html == null) { p.hidden = true; p.innerHTML = ''; return; } p.hidden = false; p.innerHTML = `<div class="dv-card">${html}</div>`; const b = p.querySelector('.dv-btn'); if (b) b.focus({ preventScroll: true }); }
+function segBtns(act, opts, cur) { return `<div class="dv-seg">${opts.map(([v, n]) => `<button data-dv="${act}" data-v="${v}" aria-pressed="${String(cur) === String(v)}">${n}</button>`).join('')}</div>`; }
+function assistsHTML() { const c = dcfg(); return `<div class="dv-opt"><span>Assists</span><div class="dv-seg">${[['brake', 'Braking'], ['steer', 'Steering'], ['line', 'Racing line']].map(([k, n]) => `<button data-dv="assist" data-v="${k}" aria-pressed="${!!c[k]}">${n} ${c[k] ? 'on' : 'off'}</button>`).join('')}</div></div>`; }
+const KEYS_HTML = `<details class="dv-keys"><summary>Controls</summary><table>
+  <tr><td>W / ↑</td><td>Throttle</td></tr><tr><td>S / ↓</td><td>Brake (hold at a standstill to reverse)</td></tr><tr><td>A D / ← →</td><td>Steer</td></tr>
+  <tr><td>Shift / Space</td><td>ERS boost — drains the battery, braking recharges it</td></tr><tr><td>P · 1 2 3</td><td>Request a pit stop · pick Soft, Medium or Hard</td></tr>
+  <tr><td>C</td><td>Camera: chase, onboard, TV</td></tr><tr><td>R</td><td>Reset the car onto the track</td></tr><tr><td>Esc</td><td>Pause</td></tr>
+  <tr><td>Gamepad</td><td>RT/LT pedals, left stick steers, A boost, X box, Y camera, Start pause</td></tr><tr><td>Touch</td><td>On-screen steering and pedals</td></tr></table></details>`;
+function showBrief() {
+  const cfg = dcfg(), c = DV.c, mode = DV.mode, w = S.weekend;
+  const title = { race: 'Race', quali: 'Qualifying', practice: 'Free practice' }[mode];
+  let body = '';
+  if (mode === 'race') {
+    const opts = [...new Set([3, 5, 10, Math.round(c.laps * .25), Math.round(c.laps * .5), c.laps])].sort((a, b) => a - b);
+    if (!opts.includes(cfg.laps)) cfg.laps = 5;
+    body = `<p>You start P${w.quali.grid.indexOf('me') + 1} of 22. Five red lights, then it's on you.</p>
+      <div class="dv-opt"><span>Race distance</span>${segBtns('laps', opts.map(n => [n, n === c.laps ? `${n} laps (full)` : `${n} laps`]), cfg.laps)}</div>
+      <div class="dv-opt"><span>Starting tyre</span>${segBtns('tyre', [['S', 'Soft'], ['M', 'Medium'], ['H', 'Hard']], cfg.tyre)}</div>
+      <p style="font-size:13px">Tyre wear is scaled to race distance, so races of 5 laps or more need a pit stop: press P before the pit entry and the car drives the pit lane at 80 km/h. Stewards investigate every contact — whoever caused it, you or an AI driver, gets a 5 or 10-second penalty and Super Licence points. Drive-mode races are always dry.</p>`;
+  } else if (mode === 'quali') body = `<p>An out lap, then three timed laps. Your best lap sets your grid slot against the other 21 drivers. Put all four wheels over the white line and that lap is deleted.</p>`;
+  else body = `<p>Free running with nobody else on track. Every clean lap sharpens your setup for qualifying and the race.</p>`;
+  panel(`<div class="dv-eyebrow">${title} · ${c.gp}</div><h2>${c.place.split(',')[0]}</h2>${body}
+    <div class="dv-opt"><span>AI level</span>${segBtns('diff', Object.entries(DIFF).map(([k, d]) => [k, d.name]), cfg.diff)}</div>
+    ${assistsHTML()}${KEYS_HTML}
+    <div class="dv-actions"><button class="dv-btn" data-dv="go">${mode === 'race' ? 'Line up on the grid' : 'Leave the garage'}</button><button class="dv-btn ghost" data-dv="exit">Back to the weekend</button></div>`);
+}
+function showPause() {
+  const mode = DV.mode;
+  panel(`<div class="dv-eyebrow">Paused · ${DV.c.gp}</div><h2>${mode === 'race' ? `Lap ${clamp(DV.me.lap + 1, 1, DV.laps)} of ${DV.laps}` : 'Session paused'}</h2>
+    ${assistsHTML()}
+    <div class="dv-opt"><span>Camera</span>${segBtns('camset', [[0, 'Chase'], [1, 'Onboard'], [2, 'TV']], dcfg().cam)}</div>
+    ${KEYS_HTML}
+    <div class="dv-actions"><button class="dv-btn" data-dv="pause">Resume</button>${mode !== 'race' ? '<button class="dv-btn ghost" data-dv="restart">Restart session</button>' : ''}<button class="dv-btn ghost" data-dv="retire">${mode === 'race' ? 'Retire from the race' : 'End session'}</button></div>`);
+}
+function raceClassify() {
+  const T = DV.T, L = T.L, now = DV.t, finished = DV.carsAll.filter(o => o.done && !o.dnf);
+  const win = finished.sort((a, b) => a.finT - b.finT)[0];
+  const v = win ? DV.laps * L / (win.finT - DV.go) : L / (T.tref / DIFF[dcfg().diff].k);
+  const rows = DV.carsAll.map(o => {
+    if (o.dnf) return { o, st: 'dnf', laps: Math.max(0, o.lap), t: Infinity };
+    if (o.done) return { o, st: 'fin', laps: o.lap, t: o.finT + (o.pen || 0) };
+    const target = DV.flag ? (o.lap + 1) * L : DV.laps * L;
+    return { o, st: 'fin', laps: DV.flag ? o.lap + 1 : DV.laps, t: now + Math.max(0, target - progOf(o)) / (v * .985) + (o.pit ? (o.pit.ph === 'stop' ? o.pit.t : 0) + 8 : 0) + (o.pen || 0) };
+  }).sort((a, b) => (a.st === 'dnf') - (b.st === 'dnf') || b.laps - a.laps || a.t - b.t);
+  const w0 = rows[0];
+  return rows.map((r, i) => ({
+    id: r.o.id, st: r.st, laps: r.laps, pits: r.o.pits || 0, best: r.o.best, reason: r.o.reason || null,
+    gap: r.st === 'dnf' ? 'DNF' : i === 0 ? fmtRace(r.t - DV.go) : r.laps < w0.laps ? `+${w0.laps - r.laps} Lap${w0.laps - r.laps > 1 ? 's' : ''}` : `+${(r.t - w0.t).toFixed(3)}s`,
+  }));
+}
+function showResults() {
+  DV.phase = 'results'; audioStop();
+  const P = DV.me, mode = DV.mode;
+  if (mode === 'race') {
+    stewardsTick(true);
+    const order = raceClassify(); DV.result = { order, fl: DV.fl, laps: DV.laps, decisions: DV.decisions.slice(), points: P.points, pen: P.pen };
+    const stew = DV.decisions.length ? `<div class="dv-opt"><span>Stewards' decisions</span><div class="dv-stew">${DV.decisions.map(d => `<div class="${d.fault === me().code ? 'me' : d.fault ? 'ai' : ''}">Lap ${d.lap} · ${esc(d.cars)} — ${d.fault ? `<b>${esc(d.fault)}: ${d.secs}s penalty${d.pts ? ', ' + d.pts + ' pt' + (d.pts > 1 ? 's' : '') : ''}</b>` : '<b>No further action</b>'} · ${esc(d.why)}</div>`).join('')}</div></div>` : '';
+    const my = order.findIndex(r => r.id === 'me') + 1, mine = order[my - 1];
+    const rows = order.map((r, i) => { const d = drv(r.id); return `<tr class="${r.id === 'me' ? 'me' : ''}"><td>${r.st === 'dnf' ? 'NC' : i + 1}</td><td><span class="sw" style="--c:${team(d.team).color}"></span>${esc(d.last)}</td><td class="r">${r.gap}</td><td class="r">${r.pits}</td><td class="r" style="${DV.fl && DV.fl.id === r.id ? 'color:#b98cff' : ''}">${fmtLap(r.best)}</td></tr>`; }).join('');
+    panel(`<div class="dv-eyebrow">Chequered flag · ${DV.c.gp}</div><h2>${mine.st === 'dnf' ? 'Retired' : 'P' + my}${mine.st !== 'dnf' && my <= 10 ? ` · ${POINTS[my - 1]} pts` : ''}</h2>
+      <p>${P.pen ? `Includes ${P.pen}s of unserved time penalties. ` : ''}Started P${P.grid}. Fastest lap: ${DV.fl ? esc(drv(DV.fl.id).last) + ' ' + fmtLap(DV.fl.t) : '—'}.</p>
+      <div class="dv-scroll"><table class="dv-res"><thead><tr><th>Pos</th><th>Driver</th><th class="r">Time</th><th class="r">Pits</th><th class="r">Best</th></tr></thead><tbody>${rows}</tbody></table></div>${stew}
+      <div class="dv-actions"><button class="dv-btn" data-dv="continue">Continue to debrief</button></div>`);
+  } else if (mode === 'quali') {
+    DV.result = { best: P.best, bestSec: P.bestSec, aiQ: DV.aiQ };
+    panel(`<div class="dv-eyebrow">Qualifying · ${DV.c.gp}</div><h2>${P.best ? 'P' + qualiPos(P.best) + ' · ' + fmtLap(P.best) : 'No time set'}</h2>
+      <p>${P.best ? `Pole is ${fmtLap(Math.min(P.best, ...DV.aiQ.map(r => r.t)))}. ` : 'Without a valid lap you start from the back of the grid. '}${P.laps.filter(l => !l.valid).length ? P.laps.filter(l => !l.valid).length + ' lap(s) deleted for track limits.' : ''}</p>
+      <div class="dv-actions"><button class="dv-btn" data-dv="continue">Lock in the grid</button></div>`);
+  } else {
+    const valid = P.laps.filter(l => l.valid).length; DV.result = { laps: P.laps.length, valid, best: P.best };
+    panel(`<div class="dv-eyebrow">Practice · ${DV.c.gp}</div><h2>${P.laps.length} lap${P.laps.length === 1 ? '' : 's'} · best ${fmtLap(P.best)}</h2><p>${valid} clean lap${valid === 1 ? '' : 's'}. The engineers have turned that into setup changes.</p>
+      <div class="dv-actions"><button class="dv-btn" data-dv="continue">Back to the weekend</button></div>`);
+  }
+}
+function resetCar() {
+  const P = DV.me, T = DV.T; if (!P || P.pit || P.done || DV.phase !== 'run') return;
+  const i = P.idx; P.th = Math.atan2(T.tx[i], T.tz[i]); P.x = T.px[i] + T.nx[i] * T.off[i]; P.z = T.pz[i] + T.nz[i] * T.off[i]; P.vx = P.vz = 0; updIdx(P);
+  if (DV.mode === 'quali' && P.lap >= 0) P.invalid = true;
+  msg('Car reset', 1.4);
+}
+function driveAction(a, v) {
+  const cfg = dcfg(), P = DV.me;
+  switch (a) {
+    case 'laps': cfg.laps = +v; showBrief(); break;
+    case 'tyre': cfg.tyre = v; showBrief(); break;
+    case 'diff': cfg.diff = v; showBrief(); break;
+    case 'assist': cfg[v] = !cfg[v]; if (DV.world) DV.world.line.visible = !!cfg.line; DV.phase === 'brief' ? showBrief() : showPause(); break;
+    case 'camset': cfg.cam = +v; DV.camInit = false; showPause(); break;
+    case 'go': save(); panel(null); DV.host.classList.remove('brief'); driveBegin(); break;
+    case 'exit': driveClose(); save(); render(); break;
+    case 'pause': if (DV.phase === 'run' || DV.phase === 'lights') { DV.paused = !DV.paused; DV.paused ? showPause() : panel(null); } break;
+    case 'cam': cfg.cam = (cfg.cam + 1) % 3; DV.camInit = false; break;
+    case 'mute': cfg.mute = !cfg.mute; msg(cfg.mute ? 'Sound off' : 'Sound on', 1); break;
+    case 'box': if (P && !P.pit && !P.done && DV.phase === 'run') { P.box = !P.box; msg(P.box ? (DV.mode === 'race' ? `Box, box — ${TYRES[P.boxTyre].name}s` : 'Box this lap — back to the garage') : 'Stay out', 1.6); } break;
+    case 'boxTyre': if (P) { P.boxTyre = v; msg(`Next tyre: ${TYRES[v].name}`, 1.2); } break;
+    case 'reset': resetCar(); break;
+    case 'restart': DV.world.scene.remove(DV.me.mesh.g); DV.cars.forEach(c => DV.world.scene.remove(c.mesh.g)); DV.paused = false; DV.endAt = null; DV.camInit = false; panel(null); driveBegin(); break;
+    case 'retire':
+      DV.paused = false;
+      if (DV.mode === 'race') { P.dnf = true; P.reason = 'Retired'; P.mesh.g.visible = false; }
+      showResults(); break;
+    case 'continue': { const r = DV.result, mode = DV.mode; driveClose(); if (mode === 'race') finishDriveRace(r); else if (mode === 'quali') finishDriveQuali(r); else finishDrivePractice(r); break; }
+  }
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-dv]'); if (b && DV.on) driveAction(b.dataset.dv, b.dataset.v); });
+document.addEventListener('pointerdown', e => { const b = e.target.closest('[data-k]'); if (b && DV.on) { INP.touch[b.dataset.k] = true; b.classList.add('on'); e.preventDefault(); } });
+['pointerup', 'pointercancel', 'pointerout'].forEach(t => document.addEventListener(t, e => { const b = e.target.closest('[data-k]'); if (b) { INP.touch[b.dataset.k] = false; b.classList.remove('on'); } }));
+document.addEventListener('keydown', e => {
+  if (!DV.on) return;
+  const k = KEYMAP[e.code];
+  if (k) { INP.k[k] = true; e.preventDefault(); }
+  if (e.repeat) return;
+  if (DV.phase === 'brief') { if (e.code === 'Enter' && !e.target.closest('button')) driveAction('go'); else if (e.code === 'Escape') driveAction('exit'); return; }
+  if (DV.phase === 'results') return;
+  if (e.code === 'Escape') driveAction('pause');
+  else if (e.code === 'KeyP') driveAction('box');
+  else if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') driveAction('boxTyre', 'SMH'[+e.code.slice(-1) - 1]);
+  else if (e.code === 'KeyC') driveAction('cam');
+  else if (e.code === 'KeyM') driveAction('mute');
+  else if (e.code === 'KeyR') driveAction('reset');
+});
+document.addEventListener('keyup', e => { const k = KEYMAP[e.code]; if (k) INP.k[k] = false; });
+document.addEventListener('visibilitychange', () => { if (document.hidden && DV.on && !DV.paused && (DV.phase === 'run' || DV.phase === 'lights')) driveAction('pause'); });
+
+/* ---------- career hooks ---------- */
+function finishDriveRace(r) {
+  const w = S.weekend, c = CIRCUITS[w.round];
+  const cls = r.order.map((x, i) => ({ id: x.id, team: drv(x.id).team, pos: i + 1, st: x.st, pts: x.st === 'fin' ? (POINTS[i] || 0) : 0, gap: x.gap, pits: x.pits, best: x.best, grid: w.quali.grid.indexOf(x.id) + 1, laps: x.laps, reason: x.reason }));
+  const res = { round: S.round, gp: c.id, grid: w.quali.grid.slice(), cls, pole: w.quali.grid[0], fl: r.fl && r.fl.id, flt: r.fl && r.fl.t, mate: mate() ? mate().id : null, wet: false, drove: true, laps: r.laps, stewards: r.decisions || [] };
+  if (r.points) { S.player.licence = S.player.licence || []; S.player.licence.push({ y: S.year, r: S.round, pts: r.points }); }
+  S.results.push(res); postRace(res); render(); top0();
+}
+function finishDriveQuali(r) {
+  const q = S.weekend.quali;
+  const rows = r.aiQ.map(x => ({ id: x.id, t: x.t, s: x.s })).concat([{ id: 'me', t: r.best || null, s: r.bestSec || [null, null, null] }]).sort((a, b) => (a.t ?? 1e9) - (b.t ?? 1e9));
+  const sb = [0, 1, 2].map(k => Math.min(...rows.filter(x => x.s[k] != null).map(x => x.s[k])));
+  rows.forEach(x => x.c = x.s.map((v, k) => v == null ? '' : v <= sb[k] + 1e-9 ? 'p' : 'g'));
+  q.results = [null, null, rows]; q.parts = [[], [], rows.map(x => x.id)]; q.session = 3; q.drive = true;
+  if (!r.best) q.notes.push('No valid lap — starting from the back of the grid.');
+  finishQuali(); save(); render(); top0();
+}
+function finishDrivePractice(r) {
+  runPractice('bal');
+  const v = clamp(.45 + r.valid * .07, .45, .95);
+  S.weekend.setup = { q: v, r: v }; S.weekend.practice = 'drive'; S.weekend.practiceDrive = r;
+  save(); render(); top0();
+}
+</script>

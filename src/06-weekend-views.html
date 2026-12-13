@@ -1,0 +1,222 @@
+<script>
+'use strict';
+/* ================= views: weekend, race, debrief, season review ================= */
+const TY_CSS = { S: 'var(--t-S)', M: 'var(--t-M)', H: 'var(--t-H)', I: 'var(--t-I)' };
+const wkCircuit = () => CIRCUITS[S.weekend.round];
+function tyre(t, age, lg) { return `<span class="ty ${t}${lg ? ' lg' : ''}" title="${TYRES[t].name}${age != null ? ', ' + age + ' laps' : ''}">${t}</span>`; }
+
+function vWeekend() {
+  const w = S.weekend, c = wkCircuit();
+  const idx = { practice: 0, quali: 1, strategy: 2, race: 2, debrief: 3 }[w.phase];
+  const steps = ['Practice', 'Qualifying', 'Race', 'Debrief'].map((n, i) => `<span class="step ${i < idx ? 'done' : i === idx ? 'now' : ''}"><b>${i + 1}</b>${n}</span>`).join('');
+  let body = '';
+  if (w.phase === 'practice') body = vPractice();
+  else if (w.phase === 'quali') body = vQuali();
+  else if (w.phase === 'strategy') body = vStrategy();
+  else if (w.phase === 'race') body = `<div class="g-race"><section class="panel tower" id="tower" aria-label="Live timing"></section><aside class="rpanel stack" id="rpanel"></aside></div>`;
+  else body = vDebrief();
+  return `<div class="stack" style="gap:20px">
+    <div class="row" style="justify-content:space-between;align-items:flex-end;gap:16px">
+      <div><div class="label">Round ${pad2(w.round + 1)} · ${c.date}, ${S.year} · ${c.place}</div><h1 class="h-xl" style="margin-top:8px;font-size:clamp(28px,4.4vw,44px)">${c.gp}</h1></div>
+      <div class="steps" aria-label="Weekend progress">${steps}</div>
+    </div>
+    ${body}
+  </div>`;
+}
+
+function vPractice() {
+  const w = S.weekend, c = wkCircuit(), wx = w.weather;
+  const forecast = `<div class="row" style="gap:8px"><span class="label">Forecast</span>${wx.quali === 'wet' ? '<span class="flag wet">Wet qualifying</span>' : '<span class="flag green">Dry qualifying</span>'}<span class="tag">Race rain risk ${Math.round(c.rain * 100)}%</span></div>`;
+  if (!w.practice) {
+    return `<section class="panel"><div class="panel-h"><h2 class="h-m">Free practice programme</h2>${forecast}</div><div class="panel-b stack">
+      <p class="muted" style="max-width:64ch">One hour of track time. Choose where to spend it — the setup you find carries into qualifying and the race. Higher Consistency narrows the range of outcomes.</p>
+      <div class="choices"><button class="choice drive" data-act="drive" data-arg="practice"><h4>Drive it yourself</h4><p>Take the car out in 3D and learn the braking points. Every clean lap improves the setup.</p><div class="kv"><span>Setup gain</span><b>+7% per clean lap</b></div></button>${PRACTICE.map(p => `<button class="choice" data-act="practice" data-arg="${p.id}"><h4>${p.name}</h4><p>${p.desc}</p><div class="kv"><span>Quali setup</span><b>${Math.round(p.q[0] * 100)}–${Math.round(p.q[1] * 100)}%</b></div><div class="kv"><span>Race setup</span><b>${Math.round(p.r[0] * 100)}–${Math.round(p.r[1] * 100)}%</b></div></button>`).join('')}</div>
+    </div></section>`;
+  }
+  const s = w.setup, myI = w.fp.findIndex(x => x.id === 'me'), top = w.fp[0].t;
+  const rows = w.fp.slice(0, 10).map((x, i) => ({ x, i })).concat(myI >= 10 ? [{ x: w.fp[myI], i: myI }] : []);
+  const comment = s.q > .75 && s.r > .75 ? 'The car is really hooked up. Best balance we have had all year.' : s.q > .75 ? 'Strong over one lap. Long runs were a bit of a guess.' : s.r > .75 ? 'Great tyre data for Sunday. We are compromised on a single lap.' : s.q < .5 && s.r < .5 ? 'We never found the balance. We will have to make do.' : 'A reasonable session. Nothing spectacular.';
+  return `<div class="g-2">
+    <section class="panel"><div class="panel-h"><h2 class="h-m">Practice timesheet</h2><span class="label">Fastest laps</span></div><div class="scroll-x"><table class="tbl">
+      <thead><tr><th>Pos</th><th>Driver</th><th class="r">Time</th><th class="r">Gap</th></tr></thead>
+      <tbody>${rows.map(({ x, i }) => `<tr class="${x.id === 'me' ? 'me' : ''}"><td class="pos">${i + 1}</td><td>${chip(x.id)}</td><td class="r">${fmtLap(x.t)}</td><td class="r">${i ? '+' + (x.t - top).toFixed(3) : ''}</td></tr>`).join('')}</tbody></table></div></section>
+    <section class="panel"><div class="panel-h"><h2 class="h-m">Engineering debrief</h2>${forecast}</div><div class="panel-b stack">
+      ${[['Qualifying setup', s.q], ['Race setup', s.r]].map(([n, v]) => `<div><div class="row" style="justify-content:space-between"><span style="font-weight:600">${n}</span><span class="mono">${Math.round(v * 100)}%</span></div><div class="bar" style="--c:var(--team);height:8px"><i style="width:${v * 100}%"></i></div></div>`).join('')}
+      ${w.practiceDrive ? `<p class="mono" style="font-size:13px">You drove ${w.practiceDrive.laps} laps (${w.practiceDrive.valid} clean), best ${fmtLap(w.practiceDrive.best)}.</p>` : ''}
+      <p style="font-style:italic">“${comment}”</p>
+      <p class="faint" style="font-size:12.5px">Every 10% above 50% is worth about three hundredths a lap; below 50% costs the same.</p>
+      <div class="row"><button class="btn team" data-act="phase" data-arg="quali">Go to qualifying</button></div>
+    </div></section>
+  </div>`;
+}
+
+function qTable(n) {
+  const q = S.weekend.quali, rows = q.results[n]; if (!rows) return '';
+  const best = rows[0].t, cut = n < 2 ? Q_CUT[n] : 0;
+  return `<section class="panel"><div class="panel-h"><h2 class="h-m">${q.drive ? 'Qualifying' : 'Q' + (n + 1)} classification</h2><span class="faint" style="font-size:12.5px">${q.drive ? 'Single-lap qualifying' : cut ? `Top ${cut} advance` : 'Top 10 shoot-out'}</span></div><div class="scroll-x"><table class="tbl">
+    <thead><tr><th>Pos</th><th>Driver</th><th class="r">S1</th><th class="r">S2</th><th class="r">S3</th><th class="r">Time</th><th class="r">Gap</th></tr></thead>
+    <tbody>${rows.map((r, i) => `<tr class="${r.id === 'me' ? 'me' : ''} ${cut && i === cut - 1 ? 'cut' : ''}"><td class="pos">${i + 1}</td><td>${chip(r.id)}</td>${r.s.map((v, k) => `<td class="r">${v == null ? '—' : `<span class="sec ${r.c[k]}">${v.toFixed(3)}</span>`}</td>`).join('')}<td class="r"><b>${r.t == null ? 'No time' : fmtLap(r.t)}</b></td><td class="r">${i && r.t != null ? '+' + (r.t - best).toFixed(3) : ''}</td></tr>`).join('')}</tbody></table></div>
+    <div class="panel-b row faint" style="font-size:12px;gap:14px;padding-top:10px"><span><span class="sec p" style="min-width:0">&nbsp;</span> Fastest sector</span><span><span class="sec g" style="min-width:0">&nbsp;</span> Personal best</span><span><span class="sec y" style="min-width:0">&nbsp;</span> No improvement</span></div></section>`;
+}
+function vQuali() {
+  const w = S.weekend, q = w.quali, wet = w.weather.quali === 'wet';
+  const last = q.results.length - 1;
+  const notes = q.notes.length ? `<ul class="news">${q.notes.map(n => `<li style="grid-template-columns:1fr"><span>${esc(n)}</span></li>`).join('')}</ul>` : '';
+  if (q.done) {
+    const g = q.grid.indexOf('me') + 1, poleD = drv(q.grid[0]);
+    const out = g > 16 ? 'Q1' : g > 10 ? 'Q2' : null;
+    return `<div class="g-2">
+      <div class="stack">
+        <section class="panel"><div class="panel-b stack">
+          <div class="label">Qualifying result</div>
+          <div class="row" style="align-items:flex-end;gap:18px"><div class="rpanel"><div class="bigpos">P${g}</div></div><div class="muted">${q.drive ? (g === 1 ? 'Pole position!' : `Qualified P${g} on your own lap.`) : out ? `Knocked out in ${out}.` : g === 1 ? 'Pole position!' : 'Through to Q3.'}<br>Pole: ${esc(fullName(poleD))}, ${fmtLap(q.results[2][0].t)}</div></div>
+          <div class="row"><button class="btn team" data-act="phase" data-arg="strategy">Race strategy</button></div>
+        </div></section>
+        ${notes ? `<section class="panel"><div class="panel-h"><h3 class="h-m">Your laps</h3></div>${notes}</section>` : ''}
+      </div>
+      ${qTable(2)}
+    </div>`;
+  }
+  const n = q.session, sizes = [22, 16, 10];
+  return `<div class="stack">
+    <section class="panel"><div class="panel-h"><h2 class="h-m">Q${n + 1} · ${sizes[n]} cars${n < 2 ? `, ${sizes[n] - Q_CUT[n]} eliminated` : ''}</h2>${wet ? '<span class="flag wet">Wet track</span>' : '<span class="flag green">Track clear</span>'}</div>
+      <div class="panel-b stack"><p class="muted">Two runs per session; your best lap counts. How hard do you lean on it?</p>
+      <div class="choices">${n === 0 && !q.results.length ? `<button class="choice drive" data-act="drive" data-arg="quali"><h4>Drive qualifying</h4><p>An out lap and three timed laps in 3D. Your best lap sets the whole grid.</p><div class="kv"><span>Format</span><b>Single-lap shoot-out</b></div></button>` : ''}${Object.entries(APPROACH).map(([k, a]) => `<button class="choice" data-act="qrun" data-arg="${k}"><h4>${a.name}</h4><p>${a.desc}</p><div class="kv"><span>Lap time</span><b>${a.bonus > 0 ? '+' : '−'}${Math.abs(a.bonus).toFixed(2)}s</b></div><div class="kv"><span>Mistake risk</span><b>${a.risk}</b></div></button>`).join('')}</div></div></section>
+    ${notes ? `<section class="panel"><div class="panel-h"><h3 class="h-m">Your laps</h3></div>${notes}</section>` : ''}
+    ${last >= 0 ? qTable(last) : ''}
+  </div>`;
+}
+
+function stintBar(c, o) {
+  let lap0 = 0, t = o.start; const segs = [];
+  o.stops.forEach(s => { segs.push([t, s.lap - lap0]); lap0 = s.lap; t = s.tyre; });
+  segs.push([t, c.laps - lap0]);
+  return `<div class="stint">${segs.map(([t, n]) => `<i style="flex:${n};background:${TY_CSS[t]}" title="${TYRES[t].name}, ${n} laps">${t} ${n}</i>`).join('')}</div>`;
+}
+function vStrategy() {
+  const w = S.weekend, c = wkCircuit(), wx = w.weather, g = w.quali.grid.indexOf('me') + 1;
+  let fc;
+  if (wx.start === 'wet') fc = `<span class="flag wet">Wet start</span> <span class="muted">Everyone starts on Intermediates.${wx.changes.length ? ` Radar says it dries around lap ${wx.changes[0].lap + ri(-3, 3)}.` : ' Rain expected all afternoon.'}</span>`;
+  else if (wx.changes.length) fc = `<span class="flag sc">Rain threat</span> <span class="muted">Showers on the radar around lap ${clamp(wx.changes[0].lap + ri(-4, 4), 2, c.laps)}. We will call it on the radio.</span>`;
+  else fc = `<span class="flag green">Dry race</span> <span class="muted">No rain expected.</span>`;
+  return `<section class="panel"><div class="panel-h"><h2 class="h-m">Race strategy · starting P${g}</h2><span class="mono muted">${c.laps} laps</span></div>
+    <div class="panel-b stack"><div class="drive-cta"><div><div class="h-m">Drive the race</div><p>Race all 21 rivals in 3D from P${g}: start lights, tyre wear, pit stops, track limits and your ERS boost.</p></div><button class="btn team lg" data-act="drive" data-arg="race">Drive the race</button></div>
+      <div class="label">Or simulate it with a strategy</div><div class="row" style="gap:10px">${fc}</div>
+      <div class="choices">${w.strats.map(o => `<button class="choice" data-act="strat" data-arg="${o.id}"><h4>${o.name}</h4>${stintBar(c, o)}<div class="kv"><span>Stops</span><b>${o.stops.map(s => 'L' + s.lap).join(', ')}</b></div><div class="kv"><span>Race time</span><b>${o.delta < .05 ? 'Fastest on paper' : '+' + o.delta.toFixed(1) + 's'}</b></div></button>`).join('')}</div>
+      <p class="faint" style="font-size:12.5px">Estimates assume clean air. Softer starts help you gain places early; fewer stops protect track position where passing is hard (overtaking here: ${Math.round(c.ot * 5)}/5).</p>
+    </div></section>`;
+}
+
+/* ---------- live race ---------- */
+function gapTxt(g, avg) { if (g >= avg) { const n = Math.floor(g / avg); return `+${n} LAP${n > 1 ? 'S' : ''}`; } return '+' + g.toFixed(3); }
+function towerHTML() {
+  const R = S.weekend.race, c = wkCircuit(), lead = R.cars[0];
+  const rows = R.cars.map((car, i) => {
+    const d = drv(car.id), prev = R.cars[i - 1];
+    let int, gap;
+    if (car.st === 'dnf') { int = 'OUT'; gap = ''; }
+    else if (R.lap === 0) { int = 'Grid'; gap = ''; }
+    else if (i === 0) { int = 'Leader'; gap = ''; }
+    else { int = R.sc ? 'SC' : gapTxt(car.total - prev.total, c.lap); gap = gapTxt(car.total - lead.total, c.lap); }
+    const mv = R.lap > 0 && car.st === 'run' ? (car.pos < car.prev ? 'up' : car.pos > car.prev ? 'down' : '') : '';
+    return `<div class="trow ${car.id === 'me' ? 'me' : ''} ${car.st === 'dnf' ? 'out' : ''} ${mv}"><span class="p">${i + 1}</span><span class="st" style="--c:${team(car.team).color}"></span><span class="no" style="${teamStyle(car.team)}">${d.num}</span><span class="nm"><b>${d.code}</b> <span class="muted">${esc(d.last)}</span>${car.inPit && car.st === 'run' ? '<span class="pitin">PIT</span>' : ''}</span><span class="g">${int}</span><span class="g gl">${gap}</span>${car.st === 'run' ? tyre(car.tyre, car.age) : '<span></span>'}<span class="pc" title="Pit stops">${car.pits}</span></div>`;
+  }).join('');
+  return `<div class="trow head"><span>Pos</span><span></span><span>No</span><span>Driver</span><span class="g" style="font:inherit">Int</span><span class="g gl" style="font:inherit">Gap</span><span></span><span class="pc" style="font:inherit">Pit</span></div>${rows}`;
+}
+function panelHTML() {
+  const w = S.weekend, R = w.race, c = wkCircuit(), car = R.cars.find(x => x.id === 'me'), i = R.cars.indexOf(car);
+  const flag = R.done ? '<span class="flag chq">Chequered</span>' : R.sc ? '<span class="flag sc">Safety car</span>' : R.wet ? '<span class="flag wet">Wet track</span>' : R.lap === 0 ? '<span class="flag red">Formation</span>' : '<span class="flag green">Green</span>';
+  const sp = [1, 2, 4, 16].map(n => `<button data-act="speed" data-arg="${n}" aria-pressed="${!R.paused && R.speed === n}">${n}×</button>`).join('');
+  const ctrl = R.done ? `<button class="btn team" data-act="classify">Classification</button>`
+    : `<div class="row" style="gap:8px"><div class="seg"><button data-act="pause" aria-pressed="${R.paused}">${R.paused ? 'Resume' : 'Pause'}</button>${sp}</div><button class="btn ghost sm" data-act="simflag">Sim to flag</button></div>`;
+  let call = '';
+  if (R.call && !R.done) {
+    const t = R.call.type;
+    const opts = t === 'sc' ? (R.wet ? [['box-I', 'Box · Inters']] : [['box-H', 'Box · Hards'], ['box-M', 'Box · Mediums']]).concat([['stay', 'Stay out']])
+      : t === 'rain' ? [['box-I', 'Box · Inters'], ['stay', 'Stay out']] : [['box-M', 'Box · Mediums'], ['box-S', 'Box · Softs'], ['box-H', 'Box · Hards'], ['stay', 'Stay out']];
+    const msg = t === 'sc' ? 'Safety Car. A stop now costs about 12s instead of 24s. Your call.' : t === 'rain' ? 'Rain is falling. Slicks will be seconds a lap slower on a wet track.' : 'The track is drying. Inters will overheat on a dry line.';
+    call = `<div class="call" role="alert"><div class="label" style="color:var(--ink)">Radio · Lap ${R.lap}</div><p style="font-weight:600">${msg}</p><div class="row" style="gap:8px">${opts.map(([a, n]) => `<button class="btn sm ${a === 'stay' ? 'ghost' : 'team'}" data-act="call" data-arg="${a}">${n}</button>`).join('')}</div></div>`;
+  }
+  let mine;
+  if (car.st === 'dnf') mine = `<section class="panel panel-b stack"><div class="label">Your race</div><div class="h-l">Retired on lap ${car.lapsDone + 1}</div><p class="muted">${esc(car.reason)}</p></section>`;
+  else {
+    const ahead = R.cars[i - 1], behind = R.cars[i + 1] && R.cars[i + 1].st === 'run' ? R.cars[i + 1] : null;
+    const T = TYRES[car.tyre], life = T.life / c.deg, wear = Math.round(car.age / life * 100);
+    const wc = wear < 60 ? 'var(--green)' : wear < 100 ? 'var(--yellow)' : 'var(--red)';
+    const bx = UI.box || (R.wet ? 'I' : car.tyre === 'H' ? 'M' : 'H');
+    const plan = car.stops.length ? `Next stop lap ${car.stops[0].lap} → ${TYRES[car.stops[0].tyre].name}` : 'No further stops planned';
+    const gd = (a, b) => R.lap === 0 ? '—' : R.sc ? 'SC' : gapTxt(Math.abs(a.total - b.total), c.lap).replace('+', '');
+    mine = `<section class="panel panel-b stack">
+      <div class="row" style="justify-content:space-between;align-items:flex-end"><div><div class="label">Position</div><div class="bigpos">P${car.pos}</div></div><div class="mono muted" style="font-size:13px">Started P${car.grid}${R.lap ? ` · ${car.grid - car.pos >= 0 ? '+' : ''}${car.grid - car.pos}` : ''}<br>Last ${fmtLap(car.last)}<br>Best ${fmtLap(car.best)}</div></div>
+      <div class="gapbox"><div><div class="label">Ahead</div><div class="v">${ahead ? gd(car, ahead) : 'Leading'}</div><div class="who">${ahead ? esc(drv(ahead.id).last) : '&nbsp;'}</div></div><div><div class="label">Behind</div><div class="v">${behind ? gd(behind, car) : '—'}</div><div class="who">${behind ? esc(drv(behind.id).last) : '&nbsp;'}</div></div></div>
+      <div class="row" style="gap:14px;flex-wrap:nowrap">${tyre(car.tyre, car.age, true)}<div style="flex:1;min-width:0"><div class="row" style="justify-content:space-between"><b>${T.name}</b><span class="mono muted" style="font-size:13px">${car.age} laps · ${wear}%</span></div><div class="bar" style="--c:${wc};height:8px;margin-top:6px"><i style="width:${clamp(wear, 2, 100)}%"></i></div><div class="faint" style="font-size:12.5px;margin-top:6px">${plan}</div></div></div>
+      <div><div class="label" style="margin-bottom:6px">Driving mode</div><div class="seg full">${Object.entries(MODES).map(([k, m]) => `<button data-act="mode" data-arg="${k}" aria-pressed="${car.mode === k}">${m.name}</button>`).join('')}</div></div>
+      ${R.done ? '' : `<div><div class="label" style="margin-bottom:6px">Pit stop</div><div class="row" style="gap:8px;flex-wrap:nowrap"><div class="seg">${['S', 'M', 'H', 'I'].map(t => `<button data-act="boxsel" data-arg="${t}" aria-pressed="${bx === t}" title="${TYRES[t].name}">${t}</button>`).join('')}</div>${car.box ? `<button class="btn sm danger" data-act="unbox">Cancel box</button>` : `<button class="btn sm team" data-act="box" data-arg="${bx}">Box this lap</button>`}</div></div>`}
+    </section>`;
+  }
+  return `<section class="panel panel-b stack" style="gap:12px">
+      <div class="row" style="justify-content:space-between"><div><div class="label">Lap</div><div class="lapc">${R.lap}<span class="faint">/${R.laps}</span></div></div>${flag}</div>
+      <div class="bar"><i style="width:${R.lap / R.laps * 100}%"></i></div>
+      ${ctrl}
+    </section>
+    ${call}${mine}
+    <section class="panel"><div class="panel-h"><h3 class="h-m">Team radio</h3></div><div class="panel-b" style="padding-block:4px 10px"><ul class="radio">${R.log.map(l => `<li><span class="l">L${pad2(l.lap)}</span><span><b style="font-weight:600">${esc(l.who)}:</b> ${esc(l.msg)}</span></li>`).join('')}</ul></div></section>`;
+}
+function renderRaceLive() {
+  const tw = $('#tower'), rp = $('#rpanel');
+  if (!tw || !rp) return;
+  keepFocus(() => { tw.innerHTML = towerHTML(); rp.innerHTML = panelHTML(); });
+}
+
+/* ---------- debrief ---------- */
+function vDebrief() {
+  const w = S.weekend, d = w.debrief, res = S.results.find(r => r.round === w.round), last = S.round >= 24;
+  const rows = res.cls.map(x => `<tr class="${x.id === 'me' ? 'me' : ''}"><td class="pos">${x.st === 'dnf' ? 'NC' : x.pos}</td><td>${chip(x.id, false, x.team)}</td><td class="muted">${esc(team(x.team).name)}</td><td class="r">${x.laps}</td><td class="r">${x.st === 'dnf' ? `<span class="faint">${esc(x.reason)}</span>` : x.gap}</td><td class="r">${x.pits}</td><td class="r">${x.best ? (res.fl === x.id ? `<span class="sec p">${fmtLap(x.best)}</span>` : fmtLap(x.best)) : '—'}</td><td class="r"><b>${x.pts || ''}</b></td></tr>`).join('');
+  const hit = d.st === 'fin' && d.pos <= d.exp;
+  return `<div class="g-race">
+    <section class="panel"><div style="height:8px" class="chq"></div><div class="panel-h"><h2 class="h-m">Provisional classification</h2><span class="label">Fastest lap in purple</span></div><div class="scroll-x"><table class="tbl">
+      <thead><tr><th>Pos</th><th>Driver</th><th>Team</th><th class="r">Laps</th><th class="r">Time / gap</th><th class="r">Pits</th><th class="r">Best lap</th><th class="r">Pts</th></tr></thead><tbody>${rows}</tbody></table></div></section>
+    <aside class="stack">
+      <section class="panel panel-b stack">
+        <div class="label">Your result</div>
+        <div class="row" style="align-items:flex-end;gap:16px"><div class="rpanel"><div class="bigpos">${d.st === 'dnf' ? 'DNF' : 'P' + d.pos}</div></div><div class="muted">Started P${d.grid}<br>${d.pts ? `+${d.pts} points` : 'No points'}</div></div>
+        <div class="kv"><span>Team target</span><b>P${d.exp} ${hit ? '<span class="tag good">Met</span>' : '<span class="tag bad">Missed</span>'}</b></div>
+        <div class="kv"><span>Teammate</span><b>${d.beat ? '<span class="tag good">Beaten</span>' : '<span class="tag bad">Ahead of you</span>'}</b></div>
+        <div class="kv"><span>Reputation</span><b>${d.rep >= 0 ? '▲ +' : '▼ '}${d.rep.toFixed(1)} → ${Math.round(S.player.rep)}</b></div>
+        <div class="kv"><span>Development points</span><b>+${d.dp} DP</b></div>
+        <p class="faint" style="font-size:12.5px">${d.reasons.join(' · ')}</p>
+        ${res.stewards && res.stewards.length ? `<div style="border-top:1px solid var(--rule-2);padding-top:12px" class="stack"><div class="label">Stewards' decisions</div>${res.stewards.map(s => `<div style="font-size:13.5px"><span class="tag ${s.fault === me().code ? 'bad' : s.fault ? 'good' : ''}">${s.fault ? esc(s.fault) + ' +' + s.secs + 's' : 'NFA'}</span> Lap ${s.lap}: ${esc(s.why)}${s.pts && s.fault === me().code ? ` · ${s.pts} penalty point${s.pts > 1 ? 's' : ''}` : ''}</div>`).join('')}<div class="faint" style="font-size:12.5px">Super Licence: ${licencePts()} of 12 penalty points</div></div>` : ''}
+        <p style="font-style:italic;border-top:1px solid var(--rule-2);padding-top:12px">“${esc(d.quote)}” <span class="muted" style="font-style:normal">— ${esc(me().first)}</span></p>
+        <div class="row">${last ? '<button class="btn team" data-act="closeSeason">Season review</button>' : '<button class="btn team" data-act="endWeekend">Back to the paddock</button>'}</div>
+      </section>
+    </aside>
+  </div>`;
+}
+
+/* ---------- season review ---------- */
+function vSeason() {
+  const st = standings(), my = st.ds.findIndex(x => x.id === 'me') + 1, champ = drv(st.ds[0].id), ss = seasonStats(), m = me();
+  const tp = st.ts.findIndex(t => t.id === m.team) + 1;
+  const offers = (S.offers || []).map((o, i) => {
+    const t = team(o.team), partner = S.drivers.filter(d => d.team === o.team && d.id !== 'me').sort((a, b) => ovr(b) - ovr(a))[0];
+    return `<div class="choice" style="cursor:default;border-top:6px solid ${t.color}">
+      <div class="row" style="justify-content:space-between"><h4>${esc(t.name)}</h4>${o.current ? '<span class="tag">Current team</span>' : ''}</div>
+      <div class="kv"><span>Current car pace</span><b>${sfx(teamRank(t.id))} of 11</b></div>
+      <div class="kv"><span>Teammate</span><b>${esc(shortName(partner))} · ${ovr(partner)}</b></div>
+      <div class="kv"><span>Contract</span><b>${o.under ? `Signed to ${S.player.contractEnd}` : `${o.years} yr · $${o.salary.toFixed(1)}M`}</b></div>
+      <button class="btn sm ${o.current ? 'ghost' : 'team'}" style="${o.current ? '' : `--c:${t.color};--ci:${inkFor(t.color)}`};justify-self:start;margin-top:4px" data-act="accept" data-arg="${i}">${o.current ? (o.under ? 'Stay' : 'Re-sign') : 'Sign'}</button>
+    </div>`;
+  }).join('');
+  return `<div class="stack" style="gap:20px">
+    <div class="intro"><div class="label">${S.year} season complete</div><h1 class="h-xl">${my === 1 ? 'World Champion' : sfx(my) + ' in the championship'}</h1><p class="muted" style="font-size:16px">${my === 1 ? `${esc(fullName(m))} takes the title with ${ss.pts} points.` : `${esc(fullName(champ))} is champion with ${st.ds[0].pts} points.`} ${esc(team(m.team).name)} finish ${sfx(tp)} in the constructors'.</p></div>
+    <div class="tiles">${[['Points', ss.pts], ['Wins', ss.wins], ['Podiums', ss.pods], ['Poles', ss.poles], ['Retirements', ss.dnfs], ['Reputation', Math.round(S.player.rep)]].map(([k, v]) => `<div><div class="label">${k}</div><div class="v">${v}</div></div>`).join('')}</div>
+    <section class="panel"><div class="panel-h"><h2 class="h-m">Contract offers for ${S.year + 1}</h2>${S.player.dropped ? '<span class="tag bad">Not retained</span>' : ''}</div><div class="panel-b stack">
+      <p class="muted">${S.player.dropped ? `${esc(team(m.team).name)} will not renew your contract. These teams want you.` : 'Car pace reshuffles over the winter — prestige teams tend to stay near the front.'}</p>
+      <div class="choices">${offers}</div></div></section>
+    <div class="g-2">
+      <section class="panel"><div class="panel-h"><h2 class="h-m">Final drivers' standings</h2></div><div class="scroll-x"><table class="tbl"><tbody>${st.ds.slice(0, 10).map((x, i) => `<tr class="${x.id === 'me' ? 'me' : ''}"><td class="pos">${i + 1}</td><td>${chip(x.id, true)}</td><td class="r">${x.pts}</td></tr>`).join('')}${my > 10 ? `<tr class="me"><td class="pos">${my}</td><td>${chip('me', true)}</td><td class="r">${ss.pts}</td></tr>` : ''}</tbody></table></div></section>
+      <section class="panel"><div class="panel-h"><h2 class="h-m">Constructors</h2></div><div class="scroll-x"><table class="tbl"><tbody>${st.ts.map((x, i) => `<tr class="${x.id === m.team ? 'me' : ''}"><td class="pos">${i + 1}</td><td>${teamLabel(x.id)}</td><td class="r">${x.pts}</td></tr>`).join('')}</tbody></table></div></section>
+    </div>
+  </div>`;
+}
+</script>

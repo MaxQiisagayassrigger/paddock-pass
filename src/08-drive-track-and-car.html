@@ -1,0 +1,220 @@
+<script>
+'use strict';
+/* ================= DRIVE: track geometry, racing line, car model ================= */
+// 2026-style car: ~770 kg, ~600 kW combined deploy, active-aero drag/downforce areas
+const PHYS = { m: 770, P: 600000, CdA: 1.25, ClA: 4.6, mu: 1.8, muB: 1.9, rho: 1.2, g: 9.81, wb: 3.6, vmax: 97 };
+const STREET = { mon: 1, sgp: 1, aze: 1, lvg: 1, ksa: 1, mad: 1, mia: .5, aus: .5, can: .5 };
+const NIGHT = { sgp: 1, lvg: 1, qat: 1, bhr: 1, ksa: 1, abu: 1 };
+const DS = 5;
+
+function crPoint(p0, p1, p2, p3, t) {
+  const d = (a, b) => Math.pow(Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-3, .5);
+  const t0 = 0, t1 = d(p0, p1), t2 = t1 + d(p1, p2), t3 = t2 + d(p2, p3);
+  const u = t1 + (t2 - t1) * t;
+  const mix = (a, b, ta, tb) => { const w = (u - ta) / (tb - ta); return [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w]; };
+  const A1 = mix(p0, p1, t0, t1), A2 = mix(p1, p2, t1, t2), A3 = mix(p2, p3, t2, t3);
+  const B1 = mix(A1, A2, t0, t2), B2 = mix(A2, A3, t1, t3);
+  return mix(B1, B2, t1, t2);
+}
+function resampleClosed(raw, step) {
+  const n = raw.length, dense = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = raw[(i - 1 + n) % n], p1 = raw[i], p2 = raw[(i + 1) % n], p3 = raw[(i + 2) % n];
+    const k = Math.max(2, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 1.5));
+    for (let j = 0; j < k; j++) dense.push(crPoint(p0, p1, p2, p3, j / k));
+  }
+  const out = [dense[0]]; let acc = 0;
+  for (let i = 1; i <= dense.length; i++) {
+    const a = dense[i - 1], b = dense[i % dense.length], seg = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let from = 0;
+    while (acc + seg - from >= step) { const need = step - acc; from += need; const w = from / seg; out.push([a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w]); acc = 0; }
+    acc += seg - from;
+  }
+  if (Math.hypot(out[out.length - 1][0] - out[0][0], out[out.length - 1][1] - out[0][1]) < step * .5) out.pop();
+  return out;
+}
+const wrap = (i, n) => ((i % n) + n) % n;
+const cycDist = (a, b, n) => { const d = Math.abs(a - b) % n; return Math.min(d, n - d); };
+
+function speedProfile(T, k) {  // k: performance multiplier (power & grip)
+  const { n } = T, v = new Float32Array(n), P = PHYS, mu = P.mu * (1 - (1 - k) * .6), c = .5 * P.rho * P.ClA / P.m;
+  for (let i = 0; i < n; i++) {
+    const kk = Math.abs(T.kr[i]);
+    v[i] = kk > mu * c + 1e-5 ? Math.min(P.vmax, Math.sqrt(mu * P.g / (kk - mu * c))) : P.vmax;
+  }
+  const brake = u => (P.muB * .88 * (P.m * P.g + .5 * P.rho * P.ClA * u * u) + .5 * P.rho * P.CdA * u * u) / P.m;
+  const acc = u => Math.max(0, Math.min(P.P * k / (P.m * Math.max(u, 8)), mu * .9 * (P.g + c * u * u)) - .5 * P.rho * P.CdA * u * u / P.m);
+  for (let pass = 0; pass < 3; pass++) {
+    for (let j = 2 * n; j > 0; j--) { const i = wrap(j - 1, n), i2 = wrap(j, n); const lim = Math.sqrt(v[i2] * v[i2] + 2 * brake(v[i2]) * T.dsr[i]); if (lim < v[i]) v[i] = lim; }
+    for (let j = 0; j < 2 * n; j++) { const i = wrap(j, n), i2 = wrap(j + 1, n); const lim = Math.sqrt(v[i] * v[i] + 2 * acc(v[i]) * T.dsr[i]); if (lim < v[i2]) v[i2] = lim; }
+  }
+  let t = 0; for (let i = 0; i < n; i++) t += T.dsr[i] / v[i];
+  return { v, t };
+}
+
+function buildTrack(id) {
+  const f = TRACK_PTS[id], raw = [];
+  for (let i = 0; i < f.length; i += 2) raw.push([f[i], -f[i + 1]]);
+  let P = resampleClosed(raw, DS);
+  for (let pass = 0; pass < 3; pass++) P = P.map((p, i) => { const a = P[wrap(i - 1, P.length)], b = P[wrap(i + 1, P.length)]; return [(a[0] + 2 * p[0] + b[0]) / 4, (a[1] + 2 * p[1] + b[1]) / 4]; });
+  const n = P.length, px = new Float32Array(n), pz = new Float32Array(n), tx = new Float32Array(n), tz = new Float32Array(n), nx = new Float32Array(n), nz = new Float32Array(n), s = new Float32Array(n + 1), kap = new Float32Array(n), elev = new Float32Array(n);
+  P.forEach((p, i) => { px[i] = p[0]; pz[i] = p[1]; });
+  for (let i = 0; i < n; i++) {
+    const a = wrap(i - 1, n), b = wrap(i + 1, n), dx = px[b] - px[a], dz = pz[b] - pz[a], l = Math.hypot(dx, dz) || 1;
+    tx[i] = dx / l; tz[i] = dz / l; nx[i] = tz[i]; nz[i] = -tx[i];
+    s[i + 1] = s[i] + Math.hypot(px[b] - px[i], pz[b] - pz[i]);
+  }
+  const L = s[n];
+  for (let i = 0; i < n; i++) { const a = wrap(i - 2, n), b = wrap(i + 2, n); kap[i] = (tz[a] * tx[b] - tx[a] * tz[b]) / (4 * DS); }
+  const street = STREET[id] || 0, hw = id === 'mon' ? 5.3 : street === 1 ? 6.3 : 7.2, runoff = street === 1 ? 1.3 : street ? 6 : 16;
+
+  // spatial hash
+  const CELL = 25, grid = new Map(), key = (x, z) => Math.floor(x / CELL) + ',' + Math.floor(z / CELL);
+  for (let i = 0; i < n; i++) { const k = key(px[i], pz[i]); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); }
+  const nearestOther = (x, z, i, W) => {
+    let best = null; const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const arr = grid.get((cx + a) + ',' + (cz + b)); if (!arr) continue;
+      for (const k of arr) { if (cycDist(k, i, n) <= W) continue; const d = Math.hypot(px[k] - x, pz[k] - z); if (!best || d < best.d) best = { d, k }; }
+    }
+    return best;
+  };
+  // self-crossings (Suzuka's bridge): raise the later section
+  const noWall = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const o = nearestOther(px[i], pz[i], i, 60);
+    if (o && o.d < 4 && o.k > i) {
+      for (let j = -40; j <= 40; j++) { const k = wrap(o.k + j, n), d = Math.abs(j) * DS; elev[k] = Math.max(elev[k], d < 180 ? 7.5 * .5 * (1 + Math.cos(Math.PI * d / 180)) : 0); }
+      for (let j = -45; j <= 45; j++) { noWall[wrap(i + j, n)] = 1; noWall[wrap(o.k + j, n)] = 1; }
+      for (let j = -40; j <= 40; j++) { const k = wrap(o.k + j, n), d = Math.abs(j) * DS; if (d < 200) elev[k] = Math.max(elev[k], 7.5 * .5 * (1 + Math.cos(Math.PI * Math.min(d, 180) / 180))); }
+      i += 20;
+    }
+  }
+  for (let r = 0; r < 3; r++) for (let i = 0; i < n; i++) elev[i] = elev[i] > 0 ? (elev[wrap(i - 1, n)] + elev[i] * 2 + elev[wrap(i + 1, n)]) / 4 : 0;
+  // barrier distance each side, pulled in where another part of the circuit runs close by
+  const limL = new Float32Array(n), limR = new Float32Array(n);
+  for (let i = 0; i < n; i++) for (const sg of [1, -1]) {
+    let lim = hw + runoff;
+    const qx = px[i] + sg * nx[i] * lim, qz = pz[i] + sg * nz[i] * lim, o = nearestOther(qx, qz, i, 60);
+    if (o && o.d < hw + 3) lim = clamp(Math.hypot(px[o.k] - px[i], pz[o.k] - pz[i]) / 2, hw + 1, hw + runoff);
+    if (noWall[i]) lim = hw + 2;
+    if (sg > 0) limL[i] = lim; else limR[i] = lim;
+  }
+  // racing line by elastic-band relaxation
+  const off = new Float32Array(n), lim = hw - 1.2;
+  for (let it = 0; it < 240; it++) {
+    const k = [3, 6, 10, 16][it % 4];
+    for (let i = 0; i < n; i++) {
+      const a = wrap(i - k, n), b = wrap(i + k, n);
+      const mx = (px[a] + nx[a] * off[a] + px[b] + nx[b] * off[b]) / 2, mz = (pz[a] + nz[a] * off[a] + pz[b] + nz[b] * off[b]) / 2;
+      const tgt = (mx - px[i]) * nx[i] + (mz - pz[i]) * nz[i];
+      off[i] = clamp(off[i] + (tgt - off[i]) * .55, -lim, lim);
+    }
+  }
+  const rx = new Float32Array(n), rz = new Float32Array(n), kr = new Float32Array(n), dsr = new Float32Array(n);
+  for (let i = 0; i < n; i++) { rx[i] = px[i] + nx[i] * off[i]; rz[i] = pz[i] + nz[i] * off[i]; }
+  for (let i = 0; i < n; i++) {
+    const a = wrap(i - 3, n), b = wrap(i + 3, n);
+    const ax = rx[i] - rx[a], az = rz[i] - rz[a], bx = rx[b] - rx[i], bz = rz[b] - rz[i], cx = rx[b] - rx[a], cz = rz[b] - rz[a];
+    kr[i] = 2 * (ax * bz - az * bx) / (Math.hypot(ax, az) * Math.hypot(bx, bz) * Math.hypot(cx, cz) + 1e-6);
+    dsr[i] = Math.hypot(rx[wrap(i + 1, n)] - rx[i], rz[wrap(i + 1, n)] - rz[i]);
+  }
+  const kr2 = kr.map((_, i) => { let a = 0; for (let j = -4; j <= 4; j++) a += kr[wrap(i + j, n)]; return a / 9; });
+  const T = { id, n, px, pz, tx, tz, nx, nz, s, L, kap, elev, hw, runoff, street, limL, limR, off, rx, rz, kr: kr2, dsr, nearestOther, noWall };
+  const prof = speedProfile(T, 1);
+  T.vref = prof.v; T.tref = prof.t;
+  T.sec = [0, Math.round(n / 3), Math.round(2 * n / 3)];
+  let acc = 0; T.secFrac = [0, 0, 0];
+  for (let i = 0; i < n; i++) { acc += T.dsr[i] / T.vref[i]; if (i === T.sec[1] - 1) T.secFrac[0] = acc / prof.t; if (i === T.sec[2] - 1) T.secFrac[1] = acc / prof.t - T.secFrac[0]; }
+  T.secFrac[2] = 1 - T.secFrac[0] - T.secFrac[1];
+  buildPit(T);
+  return T;
+}
+// Pit lane: runs parallel to the start/finish straight, on the side with room for it.
+function buildPit(T) {
+  const { n, hw, street } = T;
+  const wallOff = street === 1 ? hw + 1.3 : street ? hw + 6 : hw + 9, laneOff = wallOff + 4.5, blend = 24;
+  const sides = T.limL[0] >= T.limR[0] ? [1, -1] : [-1, 1];
+  let pick = null;
+  for (const half of [70, 56, 44]) {
+    for (const side of sides) {
+      let ok = true;
+      for (let j = -half; j <= half && ok; j++) {
+        const i = wrap(j, n);
+        for (const off of [laneOff, laneOff + 10]) {
+          const o = T.nearestOther(T.px[i] + T.nx[i] * side * off, T.pz[i] + T.nz[i] * side * off, i, half + 40);
+          if (o && o.d < hw + 5) { ok = false; break; }
+        }
+      }
+      if (ok) { pick = { side, half }; break; }
+    }
+    if (pick) break;
+  }
+  if (!pick) pick = { side: sides[0], half: 44 };
+  const { side, half } = pick;
+  T.nwL = T.noWall.slice(); T.nwR = T.noWall.slice(); T.pitArea = new Uint8Array(n);
+  const nw = side > 0 ? T.nwL : T.nwR, lim = side > 0 ? T.limL : T.limR;
+  for (let j = -half; j <= half; j++) {
+    const i = wrap(j, n), open = j < -half + blend + 2 || j > half - blend - 2;
+    T.pitArea[i] = 1;
+    if (open) { lim[i] = laneOff + 4; nw[i] = 1; } else lim[i] = wallOff;
+  }
+  const first = -half + blend + 8, last = half - blend - 8;
+  T.pit = { side, half, blend, wallOff, laneOff, box0: first, boxStep: (last - first) / 10 };
+}
+function elevAt(T, i, frac) { const a = T.elev[i], b = T.elev[wrap(i + 1, T.n)]; return a + (b - a) * frac; }
+
+/* ---------- 3D car ---------- */
+const TY_HEX = { S: 0xe3312b, M: 0xf2c200, H: 0xf1f2f4, I: 0x2e9e45 };
+function makeCar(color, code, withLabel) {
+  const g = new THREE.Group(), body = new THREE.MeshLambertMaterial({ color }), carbon = new THREE.MeshLambertMaterial({ color: 0x16181c }), rub = new THREE.MeshLambertMaterial({ color: 0x0c0c0e });
+  const box = (w, h, l, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), m); o.position.set(x, y, z); g.add(o); return o; };
+  box(1.9, .07, 4.3, 0, .13, -.1, carbon);                    // floor
+  box(.52, .34, 2.2, 0, .42, 1.75, body);                     // nose
+  box(.34, .2, .7, 0, .33, 3.1, body);                        // nose tip
+  box(.82, .5, 1.7, 0, .52, .35, body);                       // tub
+  box(.72, .56, 1.9, 0, .56, -1.25, body);                    // engine cover
+  box(.34, .38, .55, 0, 1.0, -.15, carbon);                   // airbox
+  for (const sx of [-1, 1]) {
+    box(.55, .42, 1.7, sx * .66, .4, -.35, body);             // sidepods
+    box(.04, .24, .55, sx * .98, .22, 3.05, carbon);          // front endplates
+    box(.04, .5, .55, sx * .56, .86, -2.35, carbon);          // rear endplates
+  }
+  box(1.96, .05, .5, 0, .14, 3.05, body);                     // front wing
+  box(1.9, .05, .22, 0, .24, 2.9, carbon);
+  box(1.1, .07, .42, 0, 1.06, -2.35, body);                   // rear wing
+  box(1.1, .05, .26, 0, .88, -2.3, carbon);
+  box(.1, .45, .12, 0, .72, -2.25, carbon);
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(.4, .045, 6, 14, Math.PI), carbon);
+  halo.rotation.x = -Math.PI / 2; halo.position.set(0, .88, .3); g.add(halo);
+  box(.07, .3, .07, 0, .74, .72, carbon);
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(.17, 10, 8), new THREE.MeshLambertMaterial({ color: 0xf4f4f4 }));
+  helmet.position.set(0, .86, .15); g.add(helmet);
+  const wheels = [], rings = [];
+  for (const [x, z, w] of [[-.86, 1.75, .38], [.86, 1.75, .38], [-.82, -1.6, .44], [.82, -1.6, .44]]) {
+    const wh = new THREE.Mesh(new THREE.CylinderGeometry(.36, .36, w, 16), rub);
+    wh.rotation.z = Math.PI / 2; wh.position.set(x, .36, z); g.add(wh); wheels.push(wh);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(.26, .025, 4, 18), new THREE.MeshBasicMaterial({ color: TY_HEX.M }));
+    ring.rotation.y = Math.PI / 2; ring.position.set(x + Math.sign(x) * (w / 2 + .005), .36, z); g.add(ring); rings.push(ring);
+  }
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 5.8), new THREE.MeshBasicMaterial({ map: shadowTex(), transparent: true, depthWrite: false }));
+  sh.rotation.x = -Math.PI / 2; sh.position.y = .03; g.add(sh);
+  let label = null;
+  if (withLabel) {
+    const c = document.createElement('canvas'); c.width = 128; c.height = 48; const x = c.getContext('2d');
+    x.fillStyle = 'rgba(10,12,16,.82)'; x.fillRect(0, 6, 128, 36); x.fillStyle = color; x.fillRect(0, 6, 8, 36);
+    x.fillStyle = '#fff'; x.font = '700 26px "Titillium Web", Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(code, 68, 25);
+    label = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true }));
+    label.scale.set(2.4, .9, 1); label.position.y = 2.1; label.renderOrder = 5; g.add(label);
+  }
+  return { g, wheels, rings, label, setTyre(t) { rings.forEach(r => r.material.color.setHex(TY_HEX[t])); } };
+}
+let SHADOW_TEX = null;
+function shadowTex() {
+  if (SHADOW_TEX) return SHADOW_TEX;
+  const c = document.createElement('canvas'); c.width = 64; c.height = 128; const x = c.getContext('2d');
+  const gr = x.createRadialGradient(32, 64, 6, 32, 64, 60); gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, 64, 128);
+  return (SHADOW_TEX = new THREE.CanvasTexture(c));
+}
+</script>

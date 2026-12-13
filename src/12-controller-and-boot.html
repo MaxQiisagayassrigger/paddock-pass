@@ -1,0 +1,135 @@
+<script>
+'use strict';
+/* ================= controller ================= */
+function keepFocus(fn) {
+  const a = document.activeElement, act = a && a.dataset && a.dataset.act, arg = a && a.dataset && a.dataset.arg;
+  fn();
+  if (act) { const el = document.querySelector(`[data-act="${act}"]${arg != null ? `[data-arg="${arg}"]` : ''}`); if (el) el.focus({ preventScroll: true }); }
+}
+function render() {
+  applyTeamColor(); renderTop();
+  let html;
+  if (!S) html = vSetup();
+  else if (S.retired) html = vRetired();
+  else if (S.view === 'weekend' && S.weekend) html = vWeekend();
+  else if (S.view === 'standings') html = vStandings();
+  else if (S.view === 'calendar') html = vCalendar();
+  else if (S.view === 'career') html = vCareer();
+  else if (S.view === 'season' && S.offers) html = vSeason();
+  else html = vHub();
+  keepFocus(() => { $('#app').innerHTML = html; });
+  if (S && S.view === 'weekend' && S.weekend && S.weekend.phase === 'race') renderRaceLive();
+  schedule();
+}
+let toastT = null;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2600); }
+const top0 = () => window.scrollTo({ top: 0 });
+
+/* ---------- race clock ---------- */
+let TICK = null;
+const SPEEDS = { 1: 900, 2: 420, 4: 200, 16: 50 };
+function schedule() {
+  clearTimeout(TICK);
+  const w = S && S.weekend, R = w && w.race;
+  if (!R || S.view !== 'weekend' || w.phase !== 'race' || R.done || R.paused || R.call || !R.started) return;
+  TICK = setTimeout(() => { stepLap(); renderRaceLive(); schedule(); }, SPEEDS[R.speed] || 420);
+}
+
+/* ---------- start lights ---------- */
+let skipLights = null;
+function startLights(cb) {
+  const ov = $('#overlay'), reduce = matchMedia('(prefers-reduced-motion: reduce)').matches, step = reduce ? 120 : 650;
+  ov.innerHTML = `<div class="lights-ov" role="status" aria-live="polite"><div class="gantry">${'<div class="pod"><i></i><i></i></div>'.repeat(5)}</div><p id="lights-msg"></p><button class="btn ghost sm" data-act="skiplights" style="color:#fff;box-shadow:inset 0 0 0 1.5px #4a4f58">Skip</button></div>`;
+  const pods = ov.querySelectorAll('.pod');
+  let n = 0, to = null, done = false, iv = null;
+  const finish = () => { if (done) return; done = true; clearInterval(iv); clearTimeout(to); ov.innerHTML = ''; skipLights = null; cb(); };
+  skipLights = finish;
+  iv = setInterval(() => {
+    if (n < 5) { pods[n++].classList.add('on'); return; }
+    clearInterval(iv);
+    to = setTimeout(() => {
+      pods.forEach(p => p.classList.remove('on'));
+      const msg = $('#lights-msg'); if (msg) msg.textContent = 'Lights out and away we go!';
+      to = setTimeout(finish, reduce ? 300 : 900);
+    }, reduce ? 100 : rnd(400, 1500));
+  }, step);
+}
+
+/* ---------- actions ---------- */
+const race = () => S.weekend && S.weekend.race;
+const myCar = () => race().cars.find(x => x.id === 'me');
+const ACT = {
+  nav(v) { S.view = v; UI.confirm = null; render(); top0(); },
+  soffer(i) { SETUP.pick = +i; render(); },
+  sarch(id) { SETUP.arch = id; render(); },
+  sign() {
+    const Z = SETUP, first = String(Z.first).trim(), last = String(Z.last).trim(), num = parseInt(Z.num, 10);
+    if (!first || !last) { Z.err = 'Enter a first name and a surname.'; return render(); }
+    if (!(num >= 2 && num <= 99)) { Z.err = 'Race numbers run from 2 to 99.'; return render(); }
+    if (DRIVERS0.some(d => d[3] === num)) { Z.err = `#${num} is taken. Pick another number.`; return render(); }
+    newCareer({ first, last, nat: Z.nat, num, arch: Z.arch, offer: Z.offers[Z.pick] });
+    SETUP = null; save(); render(); top0();
+    toast(`Contract signed with ${team(me().team).name}.`);
+  },
+  train(k) { if (train(k)) render(); },
+  drive(m) { driveOpen(m); },
+  weekend() { if (!S.weekend) startWeekend(); else S.view = 'weekend'; render(); top0(); },
+  practice(id) { runPractice(id); render(); },
+  phase(p) { S.weekend.phase = p; save(); render(); top0(); },
+  qrun(ap) {
+    const q = S.weekend.quali;
+    runQSession(ap);
+    if (!q.done && !q.adv.includes('me')) { simRestOfQuali(); save(); }
+    render();
+  },
+  strat(id) {
+    initRace(id); render(); top0();
+    startLights(() => { const R = race(); if (!R) return; R.started = true; radio('Lights out!', 'Race Control'); renderRaceLive(); schedule(); });
+  },
+  skiplights() { if (skipLights) skipLights(); },
+  speed(n) { const R = race(); R.speed = +n; R.paused = false; renderRaceLive(); schedule(); },
+  pause() { const R = race(); R.paused = !R.paused; save(); renderRaceLive(); schedule(); },
+  simflag() { simToFlag(); save(); renderRaceLive(); },
+  mode(m) { const car = myCar(); if (car.mode !== m) { car.mode = m; radio(m === 'push' ? 'Push now, everything you have got. Watch the tyres.' : m === 'save' ? 'Manage the tyres, bring the pace down a touch.' : 'Standard pace mode.'); } renderRaceLive(); },
+  boxsel(t) { UI.box = t; renderRaceLive(); },
+  box(t) { const car = myCar(); car.box = t; radio(`Box this lap, box this lap. ${TYRES[t].name}s ready.`); renderRaceLive(); },
+  unbox() { const car = myCar(); car.box = null; radio('Stay out, stay out. Cancel the box.'); renderRaceLive(); },
+  call(ch) { resolveCall(ch); renderRaceLive(); schedule(); },
+  classify() { UI.box = null; finishRace(); render(); top0(); },
+  endWeekend() { S.weekend = null; S.view = 'hub'; save(); render(); top0(); },
+  closeSeason() { S.weekend = null; closeSeason(); render(); top0(); },
+  accept(i) { acceptOffer(+i); render(); top0(); toast(`${S.year} season: ${team(me().team).name}.`); },
+  confirm(v) { UI.confirm = v || null; render(); },
+  retire() { UI.confirm = null; retire(); render(); top0(); },
+  reset() { clearTimeout(TICK); wipe(); S = null; SETUP = null; UI.confirm = null; render(); top0(); },
+};
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]');
+  if (!el || el.disabled) return;
+  const f = ACT[el.dataset.act];
+  if (f) f(el.dataset.arg, el);
+});
+document.addEventListener('input', e => {
+  const el = e.target.closest('[data-field]');
+  if (el && SETUP) { SETUP[el.dataset.field] = el.value; SETUP.err = null; }
+});
+document.addEventListener('change', e => {
+  const el = e.target.closest('[data-field="num"]');
+  if (el && SETUP) render();
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden && S) save(); });
+
+/* ---------- boot ---------- */
+try { window.claude?.hot?.snapshot?.(() => ({ S, SETUP })); } catch (e) { }
+function start(data) {
+  const s = data && data.S ? data.S : load();
+  if (s && s.v === 2) {
+    S = s;
+    const R = S.weekend && S.weekend.race;
+    if (R && !R.done) { R.started = true; R.paused = true; }
+  } else S = null;
+  if (data && data.SETUP) SETUP = data.SETUP;
+  render();
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+</script>

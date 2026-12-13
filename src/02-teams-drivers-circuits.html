@@ -1,0 +1,211 @@
+<script>
+'use strict';
+const SAVE_KEY = 'paddock-pass-v2';
+const POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
+const START_YEAR = 2027;
+
+// id, name, livery, car performance, reliability, development rate, prestige — pecking order follows the 2026 season
+const TEAMS0 = [
+  ['mer', 'Mercedes', '#27F4D2', 94, 90, .9, 92],
+  ['fer', 'Ferrari', '#DC0000', 91, 86, .9, 97],
+  ['mcl', 'McLaren', '#FF8000', 90, 90, .95, 90],
+  ['rbr', 'Red Bull Racing', '#3671C6', 88, 84, .9, 90],
+  ['vcr', 'Racing Bulls', '#6692FF', 80, 84, .8, 52],
+  ['alp', 'Alpine', '#FF87BC', 79, 82, .8, 60],
+  ['haa', 'Haas', '#B6BABD', 76, 82, .75, 45],
+  ['aud', 'Audi', '#F50537', 75, 79, .95, 66],
+  ['wil', 'Williams', '#64C4FF', 74, 84, .85, 62],
+  ['ast', 'Aston Martin', '#229971', 71, 76, 1.0, 75],
+  ['cad', 'Cadillac', '#3A3D42', 69, 76, 1.0, 50],
+].map(([id, name, color, perf, rel, dev, prestige]) => ({ id, name, color, perf, rel, dev, prestige }));
+
+// first, last, nationality, number, age at the start of 2027, team, overall rating (simulated)
+const DRIVERS0 = [
+  ['Kimi', 'Antonelli', 'ITA', 12, 20, 'mer', 90], ['George', 'Russell', 'GBR', 63, 29, 'mer', 92],
+  ['Charles', 'Leclerc', 'MON', 16, 29, 'fer', 92], ['Lewis', 'Hamilton', 'GBR', 44, 42, 'fer', 89],
+  ['Lando', 'Norris', 'GBR', 1, 27, 'mcl', 93], ['Oscar', 'Piastri', 'AUS', 81, 25, 'mcl', 91],
+  ['Max', 'Verstappen', 'NED', 3, 29, 'rbr', 97], ['Isack', 'Hadjar', 'FRA', 6, 22, 'rbr', 85],
+  ['Liam', 'Lawson', 'NZL', 30, 25, 'vcr', 80], ['Arvid', 'Lindblad', 'GBR', 41, 19, 'vcr', 79],
+  ['Pierre', 'Gasly', 'FRA', 10, 31, 'alp', 84], ['Franco', 'Colapinto', 'ARG', 43, 23, 'alp', 78],
+  ['Esteban', 'Ocon', 'FRA', 31, 30, 'haa', 80], ['Oliver', 'Bearman', 'GBR', 87, 21, 'haa', 81],
+  ['Nico', 'Hülkenberg', 'GER', 27, 39, 'aud', 81], ['Gabriel', 'Bortoleto', 'BRA', 5, 22, 'aud', 80],
+  ['Alexander', 'Albon', 'THA', 23, 30, 'wil', 83], ['Carlos', 'Sainz', 'ESP', 55, 32, 'wil', 85],
+  ['Fernando', 'Alonso', 'ESP', 14, 45, 'ast', 85], ['Lance', 'Stroll', 'CAN', 18, 28, 'ast', 76],
+  ['Sergio', 'Pérez', 'MEX', 11, 37, 'cad', 80], ['Valtteri', 'Bottas', 'FIN', 77, 37, 'cad', 80],
+];
+// who stays and who makes way when the player takes a seat: lower rating leaves, older driver on a tie
+function seatSwap(teamId) {
+  const m = DRIVERS0.filter(d => d[5] === teamId).sort((a, b) => a[6] - b[6] || b[4] - a[4]);
+  return { leaves: m[0], stays: m[1] };
+}
+
+// id, Grand Prix, venue, date, laps, lap length km, base lap (s), overtaking ease, tyre stress, rain chance, safety-car chance
+const CIRCUITS = [
+  ['aus', 'Australian Grand Prix', 'Albert Park, Melbourne', 'Mar 07', 58, 5.278, 80.5, .45, 1.0, .15, .45],
+  ['chn', 'Chinese Grand Prix', 'Shanghai International Circuit', 'Mar 14', 56, 5.451, 94.0, .65, 1.2, .15, .3],
+  ['jpn', 'Japanese Grand Prix', 'Suzuka', 'Mar 28', 53, 5.807, 90.5, .35, 1.15, .25, .3],
+  ['bhr', 'Bahrain Grand Prix', 'Sakhir', 'Apr 11', 57, 5.412, 93.0, .75, 1.4, .02, .3],
+  ['ksa', 'Saudi Arabian Grand Prix', 'Jeddah Corniche Circuit', 'Apr 18', 50, 6.174, 89.5, .55, .8, .02, .6],
+  ['mia', 'Miami Grand Prix', 'Miami International Autodrome', 'May 02', 57, 5.412, 89.0, .5, 1.0, .2, .45],
+  ['can', 'Canadian Grand Prix', 'Circuit Gilles Villeneuve, Montréal', 'May 23', 70, 4.361, 74.5, .6, .9, .3, .6],
+  ['mon', 'Monaco Grand Prix', 'Circuit de Monaco', 'Jun 06', 78, 3.337, 73.0, .05, .5, .15, .5],
+  ['esp', 'Spanish Grand Prix', 'Circuit de Barcelona-Catalunya', 'Jun 13', 66, 4.657, 76.5, .4, 1.3, .08, .2],
+  ['aut', 'Austrian Grand Prix', 'Red Bull Ring, Spielberg', 'Jun 27', 71, 4.318, 66.5, .65, 1.0, .3, .3],
+  ['gbr', 'British Grand Prix', 'Silverstone', 'Jul 04', 52, 5.891, 88.0, .55, 1.2, .4, .3],
+  ['bel', 'Belgian Grand Prix', 'Spa-Francorchamps', 'Jul 18', 44, 7.004, 106.0, .65, 1.0, .45, .4],
+  ['hun', 'Hungarian Grand Prix', 'Hungaroring, Budapest', 'Jul 25', 70, 4.381, 80.0, .2, 1.1, .2, .2],
+  ['ned', 'Dutch Grand Prix', 'Zandvoort', 'Aug 22', 72, 4.259, 72.5, .2, 1.0, .35, .35],
+  ['ita', 'Italian Grand Prix', 'Monza', 'Sep 05', 53, 5.793, 82.0, .6, .8, .15, .3],
+  ['mad', 'Madrid Grand Prix', 'Madring, Madrid', 'Sep 12', 57, 5.47, 88.0, .45, 1.0, .1, .45],
+  ['aze', 'Azerbaijan Grand Prix', 'Baku City Circuit', 'Sep 26', 51, 6.003, 104.0, .6, .8, .05, .6],
+  ['sgp', 'Singapore Grand Prix', 'Marina Bay Street Circuit', 'Oct 10', 62, 4.940, 95.0, .2, 1.0, .3, .75],
+  ['usa', 'United States Grand Prix', 'Circuit of the Americas, Austin', 'Oct 24', 56, 5.513, 97.5, .6, 1.2, .1, .35],
+  ['mex', 'Mexico City Grand Prix', 'Autódromo Hermanos Rodríguez', 'Oct 31', 71, 4.304, 79.5, .45, .9, .05, .35],
+  ['bra', 'São Paulo Grand Prix', 'Interlagos', 'Nov 07', 71, 4.309, 73.0, .65, 1.1, .4, .5],
+  ['lvg', 'Las Vegas Grand Prix', 'Las Vegas Strip Circuit', 'Nov 20', 50, 6.201, 95.0, .65, .7, .02, .4],
+  ['qat', 'Qatar Grand Prix', 'Lusail International Circuit', 'Nov 28', 57, 5.419, 84.0, .4, 1.5, 0, .25],
+  ['abu', 'Abu Dhabi Grand Prix', 'Yas Marina', 'Dec 05', 58, 5.281, 86.5, .45, .9, 0, .25],
+].map(([id, gp, place, date, laps, km, lap, ot, deg, rain, sc]) => ({ id, gp, place, date, laps, km, lap, ot, deg, rain, sc }));
+
+const NATS = ['ARG', 'AUS', 'AUT', 'BEL', 'BRA', 'CAN', 'CHN', 'COL', 'DEN', 'ESP', 'EST', 'FIN', 'FRA', 'GBR', 'GER', 'IND', 'IRL', 'ITA', 'JPN', 'KOR', 'MEX', 'MON', 'NED', 'NOR', 'NZL', 'POL', 'POR', 'RSA', 'SUI', 'SWE', 'THA', 'USA'];
+// real junior and reserve drivers who can be promoted when a seat opens: first, last, nationality, birth year, rating
+const ROOKIES = [
+  ['Yuki', 'Tsunoda', 'JPN', 2000, 80], ['Jack', 'Doohan', 'AUS', 2003, 75], ['Paul', 'Aron', 'EST', 2004, 76],
+  ['Victor', 'Martins', 'FRA', 2001, 75], ['Jak', 'Crawford', 'USA', 2005, 75], ['Dino', 'Beganovic', 'SWE', 2004, 75],
+  ['Alex', 'Dunne', 'IRL', 2005, 76], ['Luke', 'Browning', 'GBR', 2002, 74], ['Leonardo', 'Fornaroli', 'ITA', 2004, 76],
+  ['Richard', 'Verschoor', 'NED', 2000, 74], ['Gabriele', 'Minì', 'ITA', 2005, 74], ['Frederik', 'Vesti', 'DEN', 2002, 75],
+  ['Felipe', 'Drugovich', 'BRA', 2000, 76], ['Théo', 'Pourchaire', 'FRA', 2003, 75], ['Zane', 'Maloney', 'BRB', 2003, 74],
+  ['Kush', 'Maini', 'IND', 2000, 73], ['Oliver', 'Goethe', 'GER', 2004, 73], ['Sebastián', 'Montoya', 'COL', 2005, 73],
+  ['Pepe', 'Martí', 'ESP', 2005, 74], ['Ryo', 'Hirakawa', 'JPN', 1994, 76],
+];
+const ROOKIE_FIRST = ['Arthur', 'Leo', 'Felix', 'Mika', 'Rui', 'Hugo', 'Jasper', 'Nils', 'Marco', 'Ivan', 'Kai', 'Enzo', 'Ryo', 'Aiden', 'Victor', 'Emil', 'Dario', 'Tobias'];
+const ROOKIE_LAST = ['Kowalski', 'Laurent', 'Bianchi', 'Hartmann', 'Silva', 'Novak', 'Fischer', 'Ramos', 'Keller', 'Moreau', 'Lindgren', 'Costa', 'Walsh', 'Jansen', 'Brennan', 'Duarte', 'Vogel', 'Petrov'];
+
+const ATTRS = [['pace', 'Pace'], ['race', 'Racecraft'], ['cons', 'Consistency'], ['tyre', 'Tyre management'], ['wet', 'Wet weather']];
+const ATTR_HINT = {
+  pace: 'Raw one-lap and race speed',
+  race: 'Overtaking, defending and starts',
+  cons: 'Fewer mistakes, tighter lap times',
+  tyre: 'Slower degradation over a stint',
+  wet: 'Speed and control on a wet track',
+};
+const ARCH = [
+  { id: 'quali', name: 'One-lap specialist', desc: 'Ferocious over a single lap, less patient over a stint.', mod: { pace: 5, cons: -2, tyre: -1 } },
+  { id: 'racer', name: 'Sunday racer', desc: 'Qualifies mid-pack, then carves through it.', mod: { race: 6, tyre: 2, pace: -2 } },
+  { id: 'rain', name: 'Rain master', desc: 'Comes alive when the spray comes up.', mod: { wet: 10, cons: 1, pace: -2 } },
+];
+const TYRES = {
+  S: { name: 'Soft', off: 0, deg: .075, life: 20 },
+  M: { name: 'Medium', off: .4, deg: .05, life: 32 },
+  H: { name: 'Hard', off: .8, deg: .032, life: 44 },
+  I: { name: 'Intermediate', off: 0, deg: .06, life: 34 },
+};
+
+/* ---------- utilities ---------- */
+const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
+const ri = (a, b) => Math.floor(rnd(a, b + 1));
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function gauss() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function fmtLap(s) { if (s == null || !isFinite(s)) return '—'; const m = Math.floor(s / 60), r = s - m * 60; return m + ':' + r.toFixed(3).padStart(6, '0'); }
+function fmtRace(s) { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60; return h + ':' + String(m).padStart(2, '0') + ':' + r.toFixed(3).padStart(6, '0'); }
+function inkFor(hex) { const n = parseInt(hex.slice(1), 16), r = n >> 16 & 255, g = n >> 8 & 255, b = n & 255; return (0.299 * r + 0.587 * g + 0.114 * b) > 165 ? '#111' : '#fff'; }
+function codeOf(last) { return last.normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(' ').pop().replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase().padEnd(3, 'X'); }
+const pad2 = n => String(n).padStart(2, '0');
+
+/* ---------- state ---------- */
+let S = null;
+const team = id => S.teams.find(t => t.id === id);
+const drv = id => S.drivers.find(d => d.id === id);
+const me = () => drv('me');
+const mate = () => S.drivers.find(d => d.team === me().team && d.id !== 'me');
+const circuit = () => CIRCUITS[Math.min(S.round, CIRCUITS.length - 1)];
+const ovr = d => Math.round(d.pace * .34 + d.race * .2 + d.cons * .18 + d.tyre * .16 + d.wet * .12);
+const fullName = d => d.first + ' ' + d.last;
+const shortName = d => d.first[0] + '. ' + d.last;
+const costOf = v => v < 75 ? 1 : v < 85 ? 2 : v < 92 ? 3 : 4;
+
+function mkDriver(id, first, last, nat, num, age, teamId, base) {
+  const j = () => clamp(Math.round(base + rnd(-4, 4)), 50, 99);
+  return { id, first, last, nat, num, age, team: teamId, code: codeOf(last), pace: j(), race: j(), cons: j(), tyre: j(), wet: j() };
+}
+function teamRank(id) { return [...S.teams].sort((a, b) => b.perf - a.perf).findIndex(t => t.id === id) + 1; }
+function expPos(id) { return clamp(Math.round(teamRank(id) * 1.9 - .9), 1, 20); }
+function teamStyle(id) { const t = team(id); return `--c:${t.color};--ci:${inkFor(t.color)}`; }
+function applyTeamColor() {
+  const root = document.documentElement;
+  if (S && me()) { const t = team(me().team); root.style.setProperty('--team', t.color); root.style.setProperty('--team-ink', inkFor(t.color)); }
+  else { root.style.removeProperty('--team'); root.style.removeProperty('--team-ink'); }
+}
+function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { } }
+function load() { try { const s = localStorage.getItem(SAVE_KEY); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
+function wipe() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { } }
+function news(text, tag = 'Paddock') { S.news.unshift({ y: S.year, r: Math.min(S.round + 1, 24), text, tag }); S.news = S.news.slice(0, 40); }
+
+/* ---------- standings ---------- */
+function standings() {
+  const P = {}, T = {};
+  const add = id => P[id] || (P[id] = { id, pts: 0, wins: 0, pods: 0 });
+  S.drivers.forEach(d => add(d.id));
+  S.teams.forEach(t => T[t.id] = { id: t.id, pts: 0, wins: 0 });
+  S.results.forEach(r => r.cls.forEach(c => {
+    const p = add(c.id); p.pts += c.pts;
+    if (c.st === 'fin' && c.pos === 1) { p.wins++; T[c.team].wins++; }
+    if (c.st === 'fin' && c.pos <= 3) p.pods++;
+    T[c.team].pts += c.pts;
+  }));
+  const ds = Object.values(P).filter(p => drv(p.id) || p.pts > 0).sort((a, b) => b.pts - a.pts || b.wins - a.wins || b.pods - a.pods);
+  const ts = Object.values(T).sort((a, b) => b.pts - a.pts || b.wins - a.wins);
+  return { ds, ts };
+}
+function seasonStats(id = 'me') {
+  const s = { starts: 0, wins: 0, pods: 0, poles: 0, pts: 0, dnfs: 0, best: null };
+  S.results.forEach(r => {
+    const c = r.cls.find(x => x.id === id); if (!c) return;
+    s.starts++; s.pts += c.pts;
+    if (r.pole === id) s.poles++;
+    if (c.st === 'dnf') s.dnfs++;
+    else { if (c.pos === 1) s.wins++; if (c.pos <= 3) s.pods++; if (s.best == null || c.pos < s.best) s.best = c.pos; }
+  });
+  return s;
+}
+function h2h() {
+  let q = [0, 0], r = [0, 0];
+  S.results.forEach(res => {
+    if (!res.mate) return;
+    const a = res.grid.indexOf('me'), b = res.grid.indexOf(res.mate);
+    if (a >= 0 && b >= 0) q[a < b ? 0 : 1]++;
+    const ca = res.cls.find(x => x.id === 'me'), cb = res.cls.find(x => x.id === res.mate);
+    if (ca && cb && !(ca.st === 'dnf' && cb.st === 'dnf')) r[ca.pos < cb.pos ? 0 : 1]++;
+  });
+  return { q, r };
+}
+
+/* ---------- new career ---------- */
+function setupOffers() {
+  const teams = TEAMS0.map(t => ({ ...t })).sort((a, b) => a.perf - b.perf).slice(0, 3);
+  return teams.map((t, i) => ({ team: t.id, years: [2, 1, 2][i], salary: +(0.8 + i * 0.35 + rnd(0, .3)).toFixed(1) }));
+}
+function newCareer(o) {
+  const teams = TEAMS0.map(t => ({ ...t }));
+  let drivers = DRIVERS0.map((a, i) => mkDriver('d' + i, ...a));
+  const base = { pace: 75, race: 72, cons: 71, tyre: 71, wet: 70 };
+  const arch = ARCH.find(a => a.id === o.arch) || ARCH[0];
+  Object.entries(arch.mod).forEach(([k, v]) => base[k] += v);
+  const out = seatSwap(o.offer.team).leaves, gone = drivers.find(d => d.last === out[1]);
+  drivers = drivers.filter(d => d !== gone);
+  drivers.push({ id: 'me', first: o.first, last: o.last, nat: o.nat, num: o.num, age: 20, team: o.offer.team, code: codeOf(o.last), ...base, arch: arch.id });
+  S = {
+    v: 2, year: START_YEAR, round: 0, teams, drivers, results: [], news: [], history: [],
+    player: { dp: 3, rep: 28, salary: o.offer.salary, contractEnd: START_YEAR + o.offer.years - 1, earnings: 0, teams: [o.offer.team] },
+    career: { starts: 0, wins: 0, pods: 0, poles: 0, pts: 0, titles: 0, dnfs: 0, fl: 0, best: null, firstWin: null, firstPod: null },
+    view: 'hub', weekend: null, offers: null, retired: false,
+  };
+  const t = team(o.offer.team);
+  const fav = [...S.teams].sort((a, b) => b.perf - a.perf)[0];
+  news(`${fullName(me())} signs with ${t.name}, replacing ${fullName(gone)} for the ${START_YEAR} season.`, 'Contract');
+  news(`Pre-season testing: ${fav.name} top the timesheets in Bahrain; ${t.name} a quiet ${teamRank(t.id)}th.`, 'Testing');
+  S.news.reverse();
+}
+</script>

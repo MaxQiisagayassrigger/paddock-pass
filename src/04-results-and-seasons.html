@@ -1,0 +1,191 @@
+<script>
+'use strict';
+/* ================= results, progression, seasons ================= */
+function finishRace() {
+  const w = S.weekend, R = w.race, c = circuit();
+  const fin = R.cars.filter(x => x.st === 'run'), dnf = R.cars.filter(x => x.st === 'dnf');
+  const lead = fin[0], avg = lead ? lead.total / R.laps : 90;
+  const cls = [...fin, ...dnf].map((car, i) => {
+    let gap;
+    if (car.st === 'dnf') gap = 'DNF';
+    else if (i === 0) gap = fmtRace(car.total);
+    else { const g = car.total - lead.total, n = Math.floor(g / avg); gap = n >= 1 ? `+${n} Lap${n > 1 ? 's' : ''}` : `+${g.toFixed(3)}s`; }
+    return { id: car.id, team: car.team, pos: i + 1, st: car.st === 'run' ? 'fin' : 'dnf', pts: car.st === 'run' ? (POINTS[i] || 0) : 0, gap, pits: car.pits, best: car.best, grid: car.grid, laps: car.lapsDone, reason: car.reason };
+  });
+  const res = { round: S.round, gp: c.id, grid: w.quali.grid.slice(), cls, pole: w.quali.grid[0], fl: R.fl && R.fl.id, flt: R.fl && R.fl.t, mate: mate() ? mate().id : null, wet: w.weather.start === 'wet' || w.weather.changes.length > 0 };
+  S.results.push(res);
+  postRace(res);
+}
+
+function postRace(res) {
+  const m = me(), c = circuit(), w = S.weekend, exp = expPos(m.team);
+  const mine = res.cls.find(x => x.id === 'me'), mc = res.cls.find(x => x.id === res.mate);
+  const C = S.career, P = S.player;
+  C.starts++; C.pts += mine.pts;
+  if (res.pole === 'me') C.poles++;
+  if (res.fl === 'me') C.fl++;
+  if (mine.st === 'dnf') C.dnfs++;
+  else {
+    if (mine.pos === 1) { C.wins++; if (!C.firstWin) C.firstWin = { y: S.year, gp: c.gp }; }
+    if (mine.pos <= 3) { C.pods++; if (!C.firstPod) C.firstPod = { y: S.year, gp: c.gp }; }
+    if (C.best == null || mine.pos < C.best) C.best = mine.pos;
+  }
+  let dp = 1, rep = 0;
+  const beat = mc ? mine.pos < mc.pos : true;
+  const crash = mine.st === 'dnf' && /Crash|Spun|Contact/.test(mine.reason || '');
+  const reasons = ['Race start'];
+  if (mine.st === 'fin') {
+    rep += clamp((exp - mine.pos) * .6, -3, 4);
+    if (mine.pts > 0) { dp++; reasons.push('Points finish'); }
+    if (mine.pos <= 3) { dp++; rep += 2; reasons.push('Podium'); }
+    if (mine.pos === 1) { dp++; rep += 3; reasons.push('Victory'); }
+    if (mine.pos <= exp - 3) { dp++; reasons.push('Beat team target'); }
+  } else if (crash) rep -= 2;
+  if (beat) { dp++; rep += 1; reasons.push('Beat teammate'); } else rep -= .5;
+  if (res.pole === 'me') { rep += 1.5; reasons.push('Pole position'); dp++; }
+  rep = Math.round(rep * 10) / 10;
+  P.dp += dp; P.rep = clamp(Math.round((P.rep + rep) * 10) / 10, 0, 100);
+  P.earnings += P.salary / 24;
+
+  // car development through the season
+  const upgraded = [];
+  S.teams.forEach(t => { const up = t.dev * rnd(0, .36); t.perf = clamp(+(t.perf + up).toFixed(2), 60, 99); if (up > .27) upgraded.push(t); });
+
+  // headlines
+  const wid = res.cls[0].id, wd = drv(wid), town = c.place.split(',').pop().trim();
+  if (wid === 'me') news(C.wins === 1 ? `MAIDEN VICTORY — ${fullName(m)} wins the ${c.gp} from P${mine.grid} on the grid.` : `${fullName(m)} wins the ${c.gp}. Career win number ${C.wins}.`, 'Race');
+  else news(`${fullName(wd)} wins the ${c.gp} for ${team(res.cls[0].team).name}.`, 'Race');
+  if (wid !== 'me') {
+    if (mine.st === 'dnf') news(`Retirement for ${m.last} in ${town}: ${mine.reason.toLowerCase()}.`, 'Race');
+    else if (mine.pos <= 3) news(`${C.pods === 1 ? 'First career podium' : 'Podium'} for ${m.last} — P${mine.pos} at the ${c.gp}.`, 'Race');
+    else if (mine.pts > 0) news(`${m.last} ${mine.pos < mine.grid ? 'climbs from P' + mine.grid + ' to' : 'finishes'} P${mine.pos} in ${town}, +${mine.pts} pt${mine.pts > 1 ? 's' : ''}.`, 'Race');
+    else news(`${m.last} classified P${mine.pos} in ${town}${mine.pos < mine.grid ? ', up from P' + mine.grid : ''}.`, 'Race');
+  }
+  if (res.pole === 'me') news(`${m.last} takes pole position at the ${c.gp}.`, 'Qualifying');
+  if (upgraded.length && Math.random() < .6) { const t = pick(upgraded); news(`${t.name} bring a new ${pick(['floor', 'front wing', 'rear suspension', 'sidepod package', 'diffuser'])} to ${town} — early signs are positive.`, 'Tech'); }
+  const st = standings();
+  if ((S.round + 1) % 4 === 0 && S.round < 23) { const a = drv(st.ds[0].id), b = drv(st.ds[1].id); news(`${fullName(a)} leads the championship by ${st.ds[0].pts - st.ds[1].pts} points from ${b.last} after round ${S.round + 1}.`, 'Standings'); }
+
+  const quote = mine.st === 'dnf' ? (crash ? "That one's on me. I'll be back stronger." : 'Nothing we could do today. The pace was there.')
+    : mine.pos === 1 ? "Unbelievable. The car was mega — thank you to every single person in the factory."
+    : mine.pos <= 3 ? 'A podium! We maximised everything today.'
+    : mine.pos <= exp ? 'Solid result, exactly what we came for.'
+    : 'Not our day. We need to understand the pace.';
+  w.debrief = { dp, rep, exp, beat, reasons, quote, pos: mine.pos, st: mine.st, grid: mine.grid, pts: mine.pts };
+  w.phase = 'debrief';
+  S.round++;
+  save();
+}
+
+/* ---------- attribute training ---------- */
+function train(attr) {
+  const m = me(), cost = costOf(m[attr]);
+  if (S.player.dp < cost || m[attr] >= 99) return false;
+  S.player.dp -= cost; m[attr]++; save(); return true;
+}
+
+/* ---------- season end ---------- */
+function closeSeason() {
+  const { ds, ts } = standings(), st = seasonStats(), m = me();
+  const champ = ds[0].id;
+  if (!S.history.find(h => h.year === S.year)) {
+    S.history.push({ year: S.year, team: m.team, teamName: team(m.team).name, pos: ds.findIndex(x => x.id === 'me') + 1, pts: st.pts, wins: st.wins, pods: st.pods, poles: st.poles, dnfs: st.dnfs, teamPos: ts.findIndex(t => t.id === m.team) + 1, champ: champ === 'me', champName: fullName(drv(champ)), cc: team(ts[0].id).name });
+    if (champ === 'me') { S.career.titles++; news(`${fullName(m).toUpperCase()} IS WORLD CHAMPION. ${st.wins} wins and ${st.pts} points in ${S.year}.`, 'Title'); }
+    else news(`${fullName(drv(champ))} is the ${S.year} World Champion; ${team(ts[0].id).name} take the constructors' title.`, 'Title');
+  }
+  S.offers = genOffers();
+  S.view = 'season';
+  save();
+}
+function mkOffer(t, score) {
+  const years = score > 60 ? ri(2, 3) : ri(1, 3);
+  const salary = +(0.8 + t.prestige / 100 * 4 + Math.max(0, score - 25) * .24 + rnd(0, .6)).toFixed(1);
+  return { team: t.id, years, salary };
+}
+function genOffers() {
+  const m = me(), rep = S.player.rep, cur = m.team, score = rep * .55 + (ovr(m) - 60) * 1.1;
+  const offers = [];
+  S.teams.forEach(t => {
+    if (t.id === cur) return;
+    const need = t.prestige * .75 - 8 + rnd(-6, 6);
+    if (score >= need) offers.push(mkOffer(t, score));
+  });
+  offers.sort((a, b) => team(b.team).perf - team(a.team).perf);
+  const list = offers.slice(0, 3);
+  const under = S.player.contractEnd > S.year;
+  const hh = h2h();
+  const keep = under || score >= team(cur).prestige * .55 - 10 || hh.r[0] >= hh.r[1];
+  if (keep) {
+    const o = under ? { team: cur, years: S.player.contractEnd - S.year, salary: S.player.salary, under: true } : mkOffer(team(cur), score);
+    o.current = true; list.unshift(o);
+  } else {
+    S.player.dropped = true;
+    news(`${team(cur).name} will not renew ${fullName(m)}'s contract.`, 'Contract');
+    if (!list.length) { const low = [...S.teams].filter(t => t.id !== cur).sort((a, b) => a.prestige - b.prestige)[0]; list.push(mkOffer(low, score)); }
+  }
+  return list;
+}
+function acceptOffer(i) {
+  const o = S.offers[i], m = me(), old = m.team;
+  if (o.team !== old) {
+    const out = S.drivers.filter(d => d.team === o.team && d.id !== 'me').sort((a, b) => ovr(a) - ovr(b))[0];
+    out.team = old; m.team = o.team; S.player.teams.push(o.team);
+    news(`${fullName(m)} joins ${team(o.team).name} on a ${o.years}-year deal; ${fullName(out)} moves to ${team(old).name}.`, 'Contract');
+  } else if (!o.under) news(`${fullName(m)} extends with ${team(old).name} until ${S.year + o.years}.`, 'Contract');
+  if (!o.under) { S.player.salary = o.salary; S.player.contractEnd = S.year + o.years; }
+  S.player.dropped = false;
+  newSeason();
+}
+function rookie(teamId) {
+  const nums = new Set(S.drivers.map(d => d.num)); let num = ri(2, 99), gn = 0;
+  while (nums.has(num) && gn++ < 200) num = ri(2, 99);
+  const used = new Set(S.drivers.map(d => d.last));
+  S.promoted = S.promoted || [];
+  const free = ROOKIES.filter(r => !used.has(r[1]) && !S.promoted.includes(r[1]) && S.year + 1 - r[3] <= 34);
+  if (free.length) {
+    const r = pick(free); S.promoted.push(r[1]);
+    return mkDriver('r' + Date.now().toString(36) + ri(0, 999), r[0], r[1], r[2], num, S.year + 1 - r[3], teamId, r[4] + ri(0, 2));
+  }
+  let last = pick(ROOKIE_LAST), g = 0; while (used.has(last) && g++ < 30) last = pick(ROOKIE_LAST);
+  return mkDriver('r' + Date.now().toString(36) + ri(0, 999), pick(ROOKIE_FIRST), last, pick(NATS), num, ri(18, 21), teamId, ri(72, 80));
+}
+function newSeason() {
+  S.drivers.forEach(d => {
+    d.age++;
+    if (d.id === 'me') {
+      if (d.age >= 31) ['pace', 'wet', 'race'].forEach(a => d[a] = clamp(d[a] - ri(0, d.age >= 34 ? 2 : 1), 45, 99));
+      if (d.age <= 30) d.cons = clamp(d.cons + ri(0, 1), 45, 99);
+      return;
+    }
+    const k = d.age < 24 ? [.5, 3] : d.age < 29 ? [0, 1.5] : d.age < 33 ? [-1, 1] : [-2.5, .3];
+    ATTRS.forEach(([a]) => d[a] = clamp(Math.round(d[a] + rnd(k[0], k[1])), 45, 99));
+  });
+  S.drivers.filter(d => d.id !== 'me').forEach(d => {
+    const p = d.age >= 40 ? .85 : d.age >= 37 ? .4 : (d.age >= 34 && ovr(d) < 80) ? .25 : 0;
+    if (Math.random() < p) {
+      const i = S.drivers.indexOf(d), T = team(d.team);
+      const cands = T.prestige >= 70 ? S.drivers.filter(x => x.id !== 'me' && x !== d && x.team !== d.team && team(x.team).prestige < T.prestige - 5 && x.age < 35 && ovr(x) >= 82).sort((a, b) => ovr(b) - ovr(a)) : [];
+      if (cands.length) {
+        const star = cands[0], from = star.team, r = rookie(from);
+        star.team = d.team; S.drivers[i] = r;
+        news(`${fullName(d)} retires at ${d.age}. ${T.name} sign ${fullName(star)} from ${team(from).name}; ${fullName(r)} (${r.nat}) takes the ${team(from).name} seat.`, 'Driver market');
+      } else {
+        const r = rookie(d.team); S.drivers[i] = r;
+        news(`${fullName(d)} retires at ${d.age}. ${fullName(r)} (${r.nat}) takes the ${T.name} seat.`, 'Driver market');
+      }
+    }
+  });
+  const raw = S.teams.map(t => t.perf * .6 + (70 + (t.prestige - 40) * .4) * .4 + rnd(-4, 4));
+  const shift = 93 + rnd(0, 2) - Math.max(...raw);
+  S.teams.forEach((t, i) => t.perf = clamp(+(raw[i] + shift).toFixed(2), 62, 96));
+  S.year++; S.round = 0; S.results = []; S.offers = null; S.weekend = null; S.view = 'hub';
+  const fav = [...S.teams].sort((a, b) => b.perf - a.perf)[0];
+  news(`${S.year} pre-season: ${fav.name} look the class of the field in testing. ${team(me().team).name} rank ${teamRank(me().team)}${['st', 'nd', 'rd'][teamRank(me().team) - 1] || 'th'} on pace.`, 'Testing');
+  save();
+}
+function retire() {
+  S.retired = true; S.view = 'retired';
+  news(`${fullName(me())} announces retirement after ${S.career.starts} Grands Prix.`, 'Driver market');
+  save();
+}
+</script>

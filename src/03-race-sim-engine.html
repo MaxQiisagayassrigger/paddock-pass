@@ -1,0 +1,291 @@
+<script>
+'use strict';
+/* ================= race weekend engine ================= */
+const PRACTICE = [
+  { id: 'quali', name: 'Qualifying simulation', desc: 'Low-fuel runs on Softs to perfect one-lap balance.', q: [.62, .95], r: [.35, .6] },
+  { id: 'bal', name: 'Balanced programme', desc: 'Split the hour between short runs and long runs.', q: [.45, .8], r: [.45, .8] },
+  { id: 'race', name: 'Long-run programme', desc: 'Heavy-fuel stints to learn how the tyres fall away.', q: [.35, .6], r: [.62, .95] },
+];
+const APPROACH = {
+  safe: { name: 'Bank a lap', desc: 'Tidy lap, leave a little on the table.', bonus: .08, err: .015, risk: 'Low risk' },
+  push: { name: 'Push', desc: 'Commit to every apex. The usual.', bonus: -.07, err: .05, risk: 'Some risk' },
+  all: { name: 'All-out', desc: 'Kerbs, walls, everything. Big gain or a deleted lap.', bonus: -.2, err: .13, risk: 'High risk' },
+};
+const MODES = { save: { name: 'Conserve', pace: .38, deg: .68, err: .6 }, std: { name: 'Balanced', pace: 0, deg: 1, err: 1 }, push: { name: 'Push', pace: -.32, deg: 1.35, err: 1.9 } };
+const Q_CUT = [16, 10];
+
+function genWeather(c) {
+  const quali = Math.random() < c.rain * .7 ? 'wet' : 'dry';
+  let start = 'dry'; const changes = [];
+  if (Math.random() < c.rain) {
+    const t = Math.random();
+    if (t < .45) {
+      const a = ri(Math.round(c.laps * .2), Math.round(c.laps * .6)), b = a + ri(8, Math.round(c.laps * .35));
+      changes.push({ lap: a, w: 'wet' }); if (b < c.laps - 3) changes.push({ lap: b, w: 'dry' });
+    } else if (t < .8) { start = 'wet'; changes.push({ lap: ri(Math.round(c.laps * .2), Math.round(c.laps * .5)), w: 'dry' }); }
+    else start = 'wet';
+  }
+  return { quali, start, changes };
+}
+function startWeekend() {
+  const c = circuit();
+  const form = {}, aff = {};
+  S.drivers.forEach(d => form[d.id] = gauss() * .13);
+  S.teams.forEach(t => aff[t.id] = gauss() * .12);
+  S.weekend = { form, aff, round: S.round, phase: 'practice', setup: null, practice: null, fp: null, weather: genWeather(c), quali: { session: 0, results: [], pb: {}, adv: null, parts: [], grid: null, done: false, notes: [] }, strats: null, race: null, debrief: null };
+  S.view = 'weekend'; save();
+}
+
+/* ---------- practice ---------- */
+function runPractice(id) {
+  const p = PRACTICE.find(x => x.id === id), m = me(), c = circuit(), k = clamp((m.cons - 60) / 40, 0, 1);
+  const roll = ([lo, hi]) => rnd(lo + (hi - lo) * k * .35, hi);
+  const setup = { q: roll(p.q), r: roll(p.r) };
+  S.weekend.setup = setup; S.weekend.practice = id;
+  S.weekend.fp = S.drivers.map(d => {
+    const t = team(d.team);
+    let x = c.lap - .5 + (100 - t.perf) * .048 + (100 - d.pace) * .03 + gauss() * .3 + rnd(0, .5) + S.weekend.form[d.id] + S.weekend.aff[t.id];
+    if (d.id === 'me') x -= (setup.q - .5) * .3 + (id === 'quali' ? .25 : id === 'race' ? -.35 : 0);
+    else x += pick([0, 0, .2, -.1, .4]);
+    return { id: d.id, t: x };
+  }).sort((a, b) => a.t - b.t);
+  save();
+}
+
+/* ---------- qualifying ---------- */
+function qualiLap(d, wet, evo, ap) {
+  const t = team(d.team), c = circuit(), a = APPROACH[ap];
+  let lap = c.lap - 1.3 + (100 - t.perf) * .048 + (100 - d.pace) * .03 - evo + a.bonus + (S.weekend.form[d.id] || 0) + (S.weekend.aff[t.id] || 0);
+  if (wet) lap += 8.5 + (100 - d.wet) * .045;
+  lap += gauss() * .16 * (1.45 - d.cons / 100);
+  if (d.id === 'me') lap -= (S.weekend.setup.q - .5) * .3;
+  let note = null;
+  if (Math.random() < a.err * (1.4 - d.cons / 100) * (wet ? 1.8 : 1)) {
+    if (Math.random() < .22) return { t: null, s: [null, null, null], note: 'Lap deleted for track limits' };
+    lap += rnd(.6, 2.2);
+    note = pick(['Locked up into turn one', 'Snap of oversteer in the final sector', 'Ran wide at the chicane', 'Caught in traffic on the push lap']);
+  }
+  const s1 = lap * .3 + gauss() * .05, s2 = lap * .38 + gauss() * .05;
+  return { t: lap, s: [s1, s2, lap - s1 - s2], note };
+}
+function aiApproach() { const r = Math.random(); return r < .2 ? 'safe' : r < .9 ? 'push' : 'all'; }
+function runQSession(ap) {
+  const q = S.weekend.quali, n = q.session, wet = S.weekend.weather.quali === 'wet';
+  const field = n === 0 ? S.drivers.map(d => d.id) : q.adv;
+  const rows = field.map(id => {
+    const d = drv(id), a = id === 'me' ? ap : aiApproach();
+    const runs = [qualiLap(d, wet, n * .18, a), qualiLap(d, wet, n * .18 + .12, a)];
+    if (id === 'me') runs.forEach(r => r.note && q.notes.push(`Q${n + 1}: ${r.note}`));
+    const ok = runs.filter(r => r.t != null).sort((x, y) => x.t - y.t);
+    const best = ok[0] || runs[0];
+    return { id, t: best.t, s: best.s };
+  }).sort((a, b) => (a.t ?? 1e9) - (b.t ?? 1e9));
+  const sb = [0, 1, 2].map(k => Math.min(...rows.filter(r => r.t != null).map(r => r.s[k])));
+  rows.forEach(r => {
+    const pb = q.pb[r.id] || [1e9, 1e9, 1e9];
+    r.c = r.s.map((v, k) => v == null ? '' : v <= sb[k] + 1e-9 ? 'p' : v < pb[k] ? 'g' : 'y');
+    q.pb[r.id] = r.s.map((v, k) => v == null ? pb[k] : Math.min(v, pb[k]));
+  });
+  q.results[n] = rows;
+  if (n < 2) { q.adv = rows.slice(0, Q_CUT[n]).map(r => r.id); q.parts[n] = rows.slice(Q_CUT[n]).map(r => r.id); }
+  else q.parts[2] = rows.map(r => r.id);
+  q.session++;
+  if (q.session === 3) finishQuali();
+  save();
+}
+function finishQuali() {
+  const q = S.weekend.quali;
+  q.grid = [...q.parts[2], ...q.parts[1], ...q.parts[0]];
+  q.done = true;
+  S.weekend.strats = stratOptions(circuit());
+}
+function simRestOfQuali() { while (!S.weekend.quali.done) runQSession('push'); }
+
+/* ---------- strategy ---------- */
+function stintCost(c, t, n) {
+  const T = TYRES[t], life = T.life / c.deg; let s = 0;
+  for (let a = 0; a < n; a++) s += T.off + T.deg * c.deg * .82 * a + (a > life ? (a - life) * .25 : 0);
+  return s;
+}
+function estStrat(c, start, stops) {
+  let lap0 = 0, t = start, s = 0;
+  stops.forEach(st => { s += stintCost(c, t, st.lap - lap0) + 22.5; lap0 = st.lap; t = st.tyre; });
+  return s + stintCost(c, t, c.laps - lap0);
+}
+function stratOptions(c) {
+  const L = c.laps, lo = 6, hi = L - 6;
+  const one = (start, tyre) => {
+    let best = null;
+    for (let a = lo; a <= hi; a++) { const e = estStrat(c, start, [{ lap: a, tyre }]); if (!best || e < best.est) best = { est: e, stops: [{ lap: a, tyre }] }; }
+    return best;
+  };
+  const two = (start, t2, t3) => {
+    let best = null;
+    for (let a = lo; a <= hi - 8; a += 2) for (let b = a + 8; b <= hi; b += 2) {
+      const stops = [{ lap: a, tyre: t2 }, { lap: b, tyre: t3 }], e = estStrat(c, start, stops);
+      if (!best || e < best.est) best = { est: e, stops };
+    }
+    return best;
+  };
+  const opts = [
+    { id: 'mh', name: 'Medium → Hard', start: 'M', ...one('M', 'H') },
+    { id: 'sh', name: 'Soft → Hard', start: 'S', ...one('S', 'H') },
+    { id: 'smm', name: 'Soft → Medium → Medium', start: 'S', ...two('S', 'M', 'M') },
+  ];
+  const b = Math.min(...opts.map(o => o.est));
+  opts.forEach(o => o.delta = o.est - b);
+  return opts;
+}
+
+/* ---------- race ---------- */
+function radio(msg, who = 'Engineer') { const R = S.weekend.race; R.log.unshift({ lap: R.lap, who, msg }); R.log = R.log.slice(0, 40); }
+function initRace(stratId) {
+  const w = S.weekend, c = circuit(), wx = w.weather, opts = w.strats;
+  const best = [...opts].sort((a, b) => a.est - b.est)[0];
+  const cars = w.quali.grid.map((id, i) => {
+    const d = drv(id), plan = id === 'me' ? opts.find(o => o.id === stratId) : (Math.random() < .55 ? best : pick(opts));
+    const stops = plan.stops.map(s => ({ lap: clamp(s.lap + (id === 'me' ? 0 : ri(-3, 3)), 4, c.laps - 3), tyre: s.tyre }));
+    const tyre = wx.start === 'wet' ? 'I' : plan.start;
+    return { id, team: d.team, grid: i + 1, pos: i + 1, prev: i + 1, total: i * .22, lt: 0, last: null, best: null, tyre, age: 0, pits: 0, stops, st: 'run', reason: null, mode: 'std', box: null, lapsDone: 0, pitLap: 0, inPit: false, plan: plan.name };
+  });
+  const scLaps = [];
+  if (Math.random() < c.sc) { scLaps.push(ri(2, c.laps - 6)); if (Math.random() < c.sc * .4) scLaps.push(ri(2, c.laps - 6)); }
+  w.race = { lap: 0, laps: c.laps, cars, wet: wx.start === 'wet', changes: wx.changes.slice(), scLaps, sc: 0, scCount: 0, lastWx: 0, log: [], call: null, fl: null, done: false, speed: 2, paused: false, started: false };
+  w.stratId = stratId; w.phase = 'race';
+  const mine = cars.find(x => x.id === 'me'), pl = opts.find(o => o.id === stratId);
+  radio(wx.start === 'wet'
+    ? `Wet start, we're on Inters. Plan B for when it dries: ${pl.name}.`
+    : `Radio check. ${pl.name}, first stop around lap ${mine.stops[0].lap}. Starting P${mine.grid}.`);
+  save();
+}
+function deploySC(R, why) {
+  R.sc = ri(3, 5); R.scCount++; R.scJust = true;
+  radio(`Safety Car, Safety Car. ${why}.`, 'Race Control');
+  const m = R.cars.find(x => x.id === 'me');
+  if (m && m.st === 'run' && R.lap - m.pitLap > 4 && R.lap < R.laps - 3) R.call = { type: 'sc' };
+}
+function aiPit(car, R, c, L) {
+  const left = R.laps - L; if (left < 2) return null;
+  const since = L - R.lastWx, slick = car.tyre !== 'I';
+  if (R.wet && slick) { if (Math.random() < .35 + since * .2) { car.stops = []; return 'I'; } return null; }
+  if (!R.wet && !slick) {
+    if (Math.random() < .25 + since * .2) {
+      const t = left < 20 / c.deg ? 'S' : left < 31 / c.deg ? 'M' : 'H';
+      car.stops = left > TYRES[t].life / c.deg * 1.05 ? [{ lap: L + Math.round(left / 2), tyre: 'M' }] : [];
+      return t;
+    }
+    return null;
+  }
+  if (R.wet) return null;
+  const life = TYRES[car.tyre].life / c.deg;
+  if (R.sc && car.stops.length && car.age > life * .35 && L - car.pitLap > 5) return car.stops.shift().tyre;
+  if (car.stops.length && car.stops[0].lap <= L) return car.stops.shift().tyre;
+  if (car.age > life * 1.3 && left > 6) return left < 18 / c.deg ? 'S' : 'M';
+  return null;
+}
+function carLap(car, R, c, L) {
+  const d = drv(car.id), t = team(car.team), T = TYRES[car.tyre], life = T.life / c.deg, mk = MODES[car.mode];
+  if (R.sc) return { x: c.lap * 1.38 + rnd(0, .1), mk };
+  let x = c.lap + (R.laps - L) / R.laps * 2.2 + (100 - t.perf) * .048 + (100 - d.pace) * .026 + (S.weekend.form[d.id] || 0) + (S.weekend.aff[t.id] || 0);
+  const tk = (1.18 - d.tyre * .0045) * mk.deg;
+  if (car.tyre === 'I') x += R.wet ? 7.5 + (100 - d.wet) * .04 + T.deg * car.age * tk : 3.2 + T.deg * 2.2 * car.age * tk;
+  else { x += T.off + T.deg * c.deg * car.age * tk + (car.age > life ? (car.age - life) * .25 : 0); if (R.wet) x += 12 + (100 - d.wet) * .06; }
+  x += mk.pace + gauss() * .2 * (1.45 - d.cons / 100);
+  if (car.id === 'me') x -= (S.weekend.setup.r - .5) * .3;
+  if (L === 1) x += 2.5 + gauss() * .6;
+  return { x, mk };
+}
+function stepLap() {
+  const w = S.weekend, R = w.race, c = circuit();
+  if (!R || R.done || R.call) return;
+  const L = ++R.lap;
+  const ch = R.changes.find(x => x.lap === L);
+  const mine = R.cars.find(x => x.id === 'me');
+  if (ch) {
+    R.wet = ch.w === 'wet'; R.lastWx = L;
+    radio(R.wet ? 'Rain at turn one and spreading. Track is getting slippery.' : 'Track is drying — a dry line is forming.', 'Race Control');
+    if (mine.st === 'run' && L < R.laps - 1) R.call = { type: R.wet ? 'rain' : 'dry' };
+  }
+  if (!R.sc && R.scLaps.includes(L)) deploySC(R, pick(['Debris at turn four', 'A car has stopped on track', 'Barrier repairs needed']));
+  let crashSC = null;
+  const running = R.cars.filter(x => x.st === 'run');
+  running.forEach(car => {
+    const d = drv(car.id), t = team(car.team);
+    let pitTo = null;
+    if (car.id === 'me') {
+      if (car.box) { pitTo = car.box; car.box = null; if (!car.replanned && car.stops.length) car.stops.shift(); car.replanned = false; }
+      else if (!R.wet && car.tyre !== 'I' && car.stops.length && car.stops[0].lap <= L) pitTo = car.stops.shift().tyre;
+    } else pitTo = aiPit(car, R, c, L);
+    const { x, mk } = carLap(car, R, c, L);
+    let lt = x;
+    car.inPit = false;
+    if (pitTo) {
+      const stat = rnd(2.1, 3.1) + (Math.random() < .04 ? rnd(3, 8) : 0);
+      lt += (R.sc ? 10 : 21.5) + stat;
+      car.tyre = pitTo; car.age = 0; car.pits++; car.pitLap = L; car.inPit = true;
+      if (car.id === 'me') radio(stat > 4.5 ? `Slow stop, ${stat.toFixed(1)} seconds — problem with the front-left. ${TYRES[pitTo].name}s fitted.` : `Good stop, ${stat.toFixed(1)}s. ${TYRES[pitTo].name}s fitted, push now.`);
+    }
+    if (!R.sc) {
+      const errP = .0035 * (1.5 - d.cons / 100) * mk.err * (R.wet ? (car.tyre === 'I' ? 2.2 : 5) : 1) * (L === 1 ? 4 : 1);
+      if (Math.random() < errP) {
+        if (Math.random() < (R.wet ? .22 : .12)) {
+          car.st = 'dnf'; car.reason = pick([`Crashed at turn ${ri(1, 16)}`, 'Spun into the gravel', 'Contact with the barrier']);
+          radio(`${shortName(d)} is out — ${car.reason.toLowerCase()}.`, 'Race Control');
+          if (car.id === 'me') radio("I'm out. I'm sorry guys.", fullName(d).split(' ')[0]);
+          if (Math.random() < .65 && L < R.laps - 2) crashSC = `${d.last} stopped after an accident`;
+        } else {
+          lt += rnd(1.5, 5);
+          if (car.id === 'me') radio(pick(['Big lock-up, lost a couple of seconds.', 'Ran wide, through the gravel — tyres look OK.', 'Snap oversteer on exit, cost us time.']));
+        }
+      } else if (Math.random() < (100 - t.rel) * .00004) {
+        car.st = 'dnf'; car.reason = pick(['Power unit failure', 'Hydraulics', 'Gearbox failure', 'Brake failure', 'Electrical issue', 'Water pressure']);
+        radio(`${shortName(d)} retires: ${car.reason.toLowerCase()}.`, 'Race Control');
+        if (car.id === 'me') radio('Stop the car, stop the car. We have a problem.');
+      }
+    }
+    car.lt = lt; car.tent = car.total + lt;
+  });
+  const live = R.cars.filter(x => x.st === 'run').sort((a, b) => a.pos - b.pos);
+  if (!R.sc) {
+    for (let i = 1; i < live.length; i++) {
+      const a = live[i - 1], b = live[i];
+      if (a.inPit || b.inPit || b.tent >= a.tent + .25) continue;
+      const da = drv(a.id), db = drv(b.id);
+      let p = .06 + c.ot * .55 + clamp(a.lt - b.lt, 0, 3) * .22 + (db.race - da.race) * .012 + (L === 1 ? .25 : 0);
+      if (b.mode === 'push') p += .08; if (a.mode === 'save') p += .05; if (b.tent < a.tent - .8) p += .25;
+      if (Math.random() < clamp(p, .02, .95)) {
+        b.tent = Math.min(b.tent, a.tent - .08); a.tent += rnd(.05, .3); live[i - 1] = b; live[i] = a;
+        if (b.id === 'me') radio(`Great move on ${da.last}. P${i}.`);
+        if (a.id === 'me' && L > 1) radio(`${db.last} got past. Keep your head.`);
+      } else b.tent = a.tent + rnd(.25, .6);
+    }
+  }
+  live.forEach(car => {
+    car.total = car.tent; car.last = car.lt; car.age++; car.lapsDone = L;
+    if (!car.inPit && !R.sc && L > 1 && (!car.best || car.lt < car.best)) car.best = car.lt;
+    if (!car.inPit && !R.sc && L > 1 && (!R.fl || car.lt < R.fl.t)) R.fl = { id: car.id, t: car.lt, lap: L };
+  });
+  live.sort((a, b) => a.total - b.total);
+  if (R.scJust) { live.forEach((car, i) => car.total = live[0].total + i * .9); R.scJust = false; }
+  const out = R.cars.filter(x => x.st === 'dnf').sort((a, b) => b.lapsDone - a.lapsDone);
+  [...live, ...out].forEach((car, i) => { car.prev = car.pos; car.pos = i + 1; });
+  R.cars = [...live, ...out];
+  if (R.sc) { R.sc--; if (!R.sc) radio('Safety Car in this lap. Get ready for the restart.', 'Race Control'); }
+  if (crashSC && !R.sc) deploySC(R, crashSC);
+  if (L >= R.laps) { R.done = true; R.call = null; radio(mine.st === 'run' ? `Chequered flag! P${mine.pos}.` : 'Race over. We go again next time.'); }
+  if (L % 5 === 0) save();
+}
+function simToFlag() { const R = S.weekend.race; let guard = 0; while (!R.done && guard++ < 200) { if (R.call) resolveCall(R.call.type === 'sc' ? 'stay' : (R.call.type === 'rain' ? 'box-I' : 'box-M')); stepLap(); } }
+function resolveCall(choice) {
+  const R = S.weekend.race, car = R.cars.find(x => x.id === 'me'), c = circuit();
+  if (!R.call) return;
+  const type = R.call.type; R.call = null;
+  if (choice.startsWith('box-')) {
+    const t = choice.slice(4); car.box = t;
+    if (type !== 'sc' && t !== 'I') { const left = R.laps - R.lap; car.stops = left > TYRES[t].life / c.deg * 1.05 ? [{ lap: R.lap + Math.round(left / 2), tyre: 'M' }] : []; }
+    if (t === 'I') car.stops = [];
+    if (type !== 'sc') car.replanned = true;
+    radio(`Box, box. ${TYRES[t].name}s.`);
+  } else radio(type === 'sc' ? 'Copy, staying out. Track position.' : 'Copy, staying out for now.');
+}
+</script>
