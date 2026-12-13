@@ -17,7 +17,7 @@ Small, focused pull requests get reviewed fastest. For anything big, open an iss
 ## Good places to start
 
 - Better AI racecraft: defending, slipstream, mistakes
-- Weather and changing grip
+- More circuits or historic seasons
 - Car setup options before a session
 - Touch-friendly menus
 - Keep driver and team data up to date (in `src/02-teams-drivers-circuits.html`)
