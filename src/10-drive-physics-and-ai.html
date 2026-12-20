@@ -46,7 +46,7 @@ function driveBegin() {
       if (id === 'me') { place(P, i, lat, 0); P.grid = k + 1; return; }
       const d = drv(id), am = makeCar(team(d.team).color, d.code, true); scene.add(am.g);
       const tyre = Math.random() < .6 ? 'M' : 'S';
-      const a = { id, d, mesh: am, idx: i, frac: 0, lat, latV: 0, lap: -1, v: 0, k: aiK(d), kEff: aiK(d), tyre, wear: 0, pits: 0, pit: null, pitReq: false, pen: 0, laneT: lat - T.off[i], laneTimer: 3, hold: null, reckless: 0, done: false, finT: 0, best: null, lapT0: 0, dnf: false, grid: k + 1, react: rnd(.15, .45) - (d.race - 80) * .004 };
+      const a = { id, d, mesh: am, idx: i, frac: 0, lat, latV: 0, lap: -1, v: 0, k: aiK(d), kEff: aiK(d), tyre, wear: 0, pits: 0, pit: null, pitReq: false, pen: 0, laneT: lat - T.off[i], laneTimer: 3, hold: null, reckless: 0, defCool: 0, pressured: false, err: 0, errCool: rnd(5, 14), errPush: 0, done: false, finT: 0, best: null, lapT0: 0, dnf: false, grid: k + 1, react: rnd(.15, .45) - (d.race - 80) * .004 };
       a.dnfLap = Math.random() < (100 - team(d.team).rel) * .002 * Math.min(1, DV.laps / 10) ? ri(1, Math.max(1, DV.laps - 1)) : -1;
       am.setTyre(tyre); DV.cars.push(a); placeAI(a);
     });
@@ -308,16 +308,20 @@ function aiTraffic(h) {
   const info = all.map(o => ({ o, p: progOf(o), lat: o.lat, v: o.id === 'me' ? Math.max(0, o.u || 0) : o.v }));
   info.forEach(A => {
     const a = A.o; if (a.id === 'me' || a.done || a.pit) return;
-    let ahead = null, bd = 60;
+    let ahead = null, bd = 60, behind = null, bgap = 1e9;
     info.forEach(B => {
       if (B === A) return;
       const dp = B.p - A.p, dl = B.lat - A.lat;
       if (dp > 0 && dp < bd && Math.abs(dl) < 2.4) { bd = dp; ahead = B; }
+      if (dp < 0 && dp > -32 && Math.abs(dl) < 5 && -dp < bgap) { bgap = -dp; behind = B; }
       // alongside: give each other room (a reckless driver won't yield to you)
       if (Math.abs(dp) < 5.2 && Math.abs(dl) < 2.1 && !(a.reckless > 0 && B.o.id === 'me')) a.lat -= Math.sign(dl || (A.p < B.p ? 1 : -1)) * 2.4 * h;
     });
+    a.pressured = !!behind && bgap < 16;
     a.hold = null;
     if (ahead) {
+      // the car ahead has covered the lane we were aiming for: switch sides instead of driving into it
+      if (a.laneTimer > 0 && bd > 7 && Math.abs(ahead.lat - (T.off[a.idx] + a.laneT)) < 1.8) a.laneTimer = 0;
       const vHere = T.vref[a.idx] * a.kEff;
       if (bd < 32 && (vHere > ahead.v + .8 || a.v > ahead.v + 1.5) && a.laneTimer <= 0 && DV.go != null) {
         const clear = l => info.every(B => B === A || B === ahead || Math.abs(B.p - A.p) > 7 || Math.abs(B.lat - l) > 2.4);
@@ -337,24 +341,51 @@ function aiTraffic(h) {
         else if (closing > 0 && (closing * closing / (2 * gap) > 12 || gap / closing < ttc)) a.hold = ahead.v + gap * .4;
       }
     }
+    // defending: cover the inside into the next braking zone when a car is closing from behind.
+    // Better racecraft reacts earlier; no late move once the attacker is alongside, so leave room.
+    a.defCool = Math.max(0, (a.defCool || 0) - h);
+    if (behind && !ahead && a.lap >= 0 && a.laneTimer <= 0 && a.defCool <= 0 && DV.go != null && bgap > 6) {
+      const reach = clamp(16 + (a.d.race - 70) * .6, 14, 32) + (a.lap >= DV.laps - 2 ? 3 : 0);
+      const bRef = behind.o.id === 'me' ? T.vref[behind.o.idx] : T.vref[behind.o.idx] * (behind.o.kEff || behind.o.k);
+      if (bgap < reach && (behind.v > a.v - 1 || bRef > T.vref[a.idx] * a.kEff + .8)) {
+        const inside = Math.sign(T.kap[wrap(a.idx + 20, T.n)]) || Math.sign(behind.lat) || 1;
+        const cover = inside * clamp(2.6 + (a.d.race - 70) * .04, 2.6, 3.6);
+        const clear = l => info.every(B => B === A || B === behind || Math.abs(B.p - A.p) > 7 || Math.abs(B.lat - l) > 2.4);
+        if (Math.abs(cover) < T.hw - 1.1 && Math.abs(cover - a.lat) > .8 && clear(cover)) {
+          a.laneT = cover - T.off[a.idx]; a.laneTimer = 3.5; a.defCool = rnd(6, 9);
+        }
+      }
+    }
     a.laneTimer -= h; a.reckless = Math.max(0, a.reckless - h);
-    if (a.laneTimer <= 0 && (!ahead || bd > 35)) a.laneT *= 1 - h * .7;
+    if (a.laneTimer <= 0 && (!ahead || bd > 35) && !(behind && bgap < 32 && a.defCool > 0)) a.laneT *= 1 - h * .7;
   });
 }
 function aiStep(a, h) {
   const T = DV.T;
   if (a.dnf) return;
-  if (a.pit) { if (pitStep(a, h, aiLine)) { a.laneT = a.lat - T.off[a.idx]; a.laneTimer = 2; } return; }
+  if (a.pit) { a.err = 0; if (pitStep(a, h, aiLine)) { a.laneT = a.lat - T.off[a.idx]; a.laneTimer = 2; } return; }
+  // occasional small mistake (lock-up, run wide, wobble): likelier for inconsistent drivers,
+  // on worn tyres, and under pressure from a car behind. Brief speed cut plus a drift wide.
+  a.errCool = Math.max(0, (a.errCool || 0) - h);
+  if (a.err > 0) a.err -= h;
+  else if (DV.mode === 'race' && DV.go != null && DV.t > DV.go + 2 && !a.done && a.v > 12 && a.errCool <= 0) {
+    const rate = (100 - a.d.cons) * .0009 * (1 + Math.max(0, a.wear)) * (a.pressured ? 1.6 : 1);
+    if (Math.random() < rate * h) {
+      const out = -(Math.sign(T.kap[wrap(a.idx + 10, T.n)]) || Math.sign(a.lat - T.off[a.idx]) || 1);
+      a.err = rnd(.8, 1.8); a.errPush = out * rnd(1.2, 2.6); a.errCool = rnd(8, 16); a.wear += rnd(.005, .02);
+    }
+  }
   a.kEff = a.k * CMP[a.tyre] * (1 - .03 * Math.min(a.wear, 1) - .15 * Math.max(0, a.wear - 1));
   let vT = T.vref[a.idx] * a.kEff;
   if (DV.go == null || DV.t < DV.go + a.react) vT = 0;
   if (a.done) vT = Math.min(vT, 35);
   if (a.hold != null) vT = Math.min(vT, Math.max(0, a.hold));
+  if (a.err > 0 && !a.done) vT *= .9;
   const c = PHYS, acc = Math.min(c.P * a.kEff / (c.m * Math.max(a.v, 6)), c.mu * .85 * c.g + .003 * a.v * a.v) - .5 * c.rho * c.CdA * a.v * a.v / c.m;
   if (a.v < vT) a.v = Math.min(vT, a.v + Math.max(acc, .5) * h); else a.v = Math.max(vT, a.v - 48 * h);
   advance(a, a.v * h, aiLine);
   if (DV.mode === 'race' && DV.go != null) a.wear += a.v * h / (T.L * lifeLaps(a.tyre));
-  const latBefore = a.lat, tgt = clamp(T.off[a.idx] + a.laneT, -T.hw + 1.1, T.hw - 1.1);
+  const latBefore = a.lat, tgt = clamp(T.off[a.idx] + a.laneT + (a.err > 0 ? a.errPush || 0 : 0), -T.hw + 1.1, T.hw - 1.1);
   a.lat += clamp(tgt - a.lat, -3.2 * h, 3.2 * h);
   a.lat = clamp(a.lat, -T.hw + .9, T.hw - .9);
   a.latV = a.latV * .85 + ((a.lat - latBefore) / h) * .15;
